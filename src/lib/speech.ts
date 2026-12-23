@@ -1,0 +1,529 @@
+import { SpeechEvaluationResult, WordComparisonItem } from '@/types';
+
+export interface SpeakOptions {
+  rate?: number;
+  lang?: string;
+  onLoading?: (loading: boolean) => void;
+  onStart?: () => void;
+  onEnd?: () => void;
+  onError?: () => void;
+}
+
+export function isSpeechSynthesisSupported(): boolean {
+  return typeof window !== 'undefined' && typeof Audio !== 'undefined';
+}
+
+/* ---------------- Neural İngilizce Ses Oynatıcı & Önbellek ---------------- */
+
+const clientAudioUrlCache = new Map<string, Promise<string>>();
+let activeAudio: HTMLAudioElement | null = null;
+let activePlaybackToken = 0;
+
+async function fetchNeuralAudioBlobUrl(text: string): Promise<string> {
+  const normalized = text.replace(/\s+/g, ' ').trim();
+  const existing = clientAudioUrlCache.get(normalized);
+  if (existing) {
+    return existing;
+  }
+
+  const promise = (async () => {
+    const response = await fetch('/api/tts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: normalized }),
+    });
+
+    if (!response.ok) {
+      throw new Error(`TTS HTTP ${response.status}`);
+    }
+
+    const blob = await response.blob();
+    return URL.createObjectURL(blob);
+  })().catch((err) => {
+    clientAudioUrlCache.delete(normalized);
+    throw err;
+  });
+
+  clientAudioUrlCache.set(normalized, promise);
+  return promise;
+}
+
+/**
+ * Bir sonraki paragrafı arka planda önceden hazırlayarak geçişlerde bekleme süresini sıfırlar.
+ */
+export function prefetchSpeech(text?: string): void {
+  if (typeof window === 'undefined' || !text || !text.trim()) return;
+  fetchNeuralAudioBlobUrl(text).catch(() => {
+    // Önbellek ön yükleme hatalarını sessizce geç
+  });
+}
+
+/**
+ * Çalmakta olan sesin hızını (0.8x / 1.0x) kesintisiz olarak anında günceller.
+ */
+export function setActiveSpeechRate(rate: number): void {
+  if (activeAudio) {
+    activeAudio.playbackRate = rate;
+  }
+}
+
+export function stopSpeaking(): void {
+  activePlaybackToken += 1;
+
+  if (activeAudio) {
+    try {
+      activeAudio.onended = null;
+      activeAudio.onerror = null;
+      activeAudio.pause();
+      activeAudio.currentTime = 0;
+    } catch {
+      // sessizce geç
+    }
+    activeAudio = null;
+  }
+
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    try {
+      window.speechSynthesis.cancel();
+    } catch {
+      // sessizce geç
+    }
+  }
+}
+
+function tryOfflineBrowserEnglishVoice(
+  text: string,
+  options: SpeakOptions,
+  token: number
+): boolean {
+  if (
+    typeof window === 'undefined' ||
+    !('speechSynthesis' in window) ||
+    typeof SpeechSynthesisUtterance === 'undefined'
+  ) {
+    return false;
+  }
+
+  const voices = window.speechSynthesis.getVoices() || [];
+  // Türkçe Windows sesine (örn. Microsoft Tolga tr-TR) düşmesini kesin olarak engelle;
+  // yalnızca gerçek bir İngilizce (en-*) sistem sesi kuruluysa çevrimdışı yedek olarak kullan.
+  const englishVoice = voices.find((v) =>
+    v.lang.toLowerCase().startsWith('en')
+  );
+  if (!englishVoice) {
+    return false;
+  }
+
+  const utterance = new SpeechSynthesisUtterance(text);
+  utterance.voice = englishVoice;
+  utterance.lang = englishVoice.lang;
+  utterance.rate = options.rate ?? 0.95;
+
+  utterance.onstart = () => {
+    if (token !== activePlaybackToken) return;
+    options.onLoading?.(false);
+    options.onStart?.();
+  };
+  utterance.onend = () => {
+    if (token !== activePlaybackToken) return;
+    options.onEnd?.();
+  };
+  utterance.onerror = () => {
+    if (token !== activePlaybackToken) return;
+    options.onLoading?.(false);
+    options.onError?.();
+  };
+
+  window.speechSynthesis.speak(utterance);
+  return true;
+}
+
+export function speakText(text: string, options: SpeakOptions = {}): void {
+  const cleaned = text.replace(/\s+/g, ' ').trim();
+  if (!isSpeechSynthesisSupported() || !cleaned) {
+    options.onError?.();
+    return;
+  }
+
+  stopSpeaking();
+  const currentToken = activePlaybackToken;
+
+  options.onLoading?.(true);
+
+  fetchNeuralAudioBlobUrl(cleaned)
+    .then(async (blobUrl) => {
+      if (currentToken !== activePlaybackToken) {
+        options.onLoading?.(false);
+        return;
+      }
+
+      const audio = new Audio(blobUrl);
+      const rate = options.rate ?? 1.0;
+      audio.playbackRate = rate;
+
+      // Yavaşlatmada (0.8x) ses tonunun kalınlaşmasını önle (doğal insan tonunu koru)
+      const pitchSafeAudio = audio as HTMLAudioElement & {
+        preservesPitch?: boolean;
+        webkitPreservesPitch?: boolean;
+      };
+      pitchSafeAudio.preservesPitch = true;
+      pitchSafeAudio.webkitPreservesPitch = true;
+
+      activeAudio = audio;
+
+      audio.onplay = () => {
+        if (currentToken !== activePlaybackToken) return;
+        options.onLoading?.(false);
+        options.onStart?.();
+      };
+
+      audio.onended = () => {
+        if (currentToken !== activePlaybackToken) return;
+        activeAudio = null;
+        options.onEnd?.();
+      };
+
+      audio.onerror = () => {
+        if (currentToken !== activePlaybackToken) return;
+        activeAudio = null;
+        options.onLoading?.(false);
+        options.onError?.();
+      };
+
+      await audio.play();
+    })
+    .catch(() => {
+      if (currentToken !== activePlaybackToken) return;
+      const usedOfflineFallback = tryOfflineBrowserEnglishVoice(
+        cleaned,
+        options,
+        currentToken
+      );
+      if (!usedOfflineFallback) {
+        options.onLoading?.(false);
+        options.onError?.();
+      }
+    });
+}
+
+/* ---------------- Web Speech API: SpeechRecognition (STT) ---------------- */
+
+interface BrowserSpeechRecognitionResultItem {
+  transcript: string;
+}
+
+interface BrowserSpeechRecognitionResult {
+  isFinal: boolean;
+  0: BrowserSpeechRecognitionResultItem;
+  length: number;
+}
+
+interface BrowserSpeechRecognitionEvent {
+  resultIndex: number;
+  results: {
+    length: number;
+    [index: number]: BrowserSpeechRecognitionResult;
+  };
+}
+
+interface BrowserSpeechRecognitionErrorEvent {
+  error: string;
+}
+
+interface BrowserSpeechRecognitionInstance {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  maxAlternatives: number;
+  onresult: ((event: BrowserSpeechRecognitionEvent) => void) | null;
+  onerror: ((event: BrowserSpeechRecognitionErrorEvent) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+  abort: () => void;
+}
+
+type SpeechRecognitionConstructor = new () => BrowserSpeechRecognitionInstance;
+
+function getSpeechRecognitionConstructor(): SpeechRecognitionConstructor | null {
+  if (typeof window === 'undefined') return null;
+  const win = window as unknown as {
+    SpeechRecognition?: SpeechRecognitionConstructor;
+    webkitSpeechRecognition?: SpeechRecognitionConstructor;
+  };
+  return win.SpeechRecognition || win.webkitSpeechRecognition || null;
+}
+
+export function isSpeechRecognitionSupported(): boolean {
+  return getSpeechRecognitionConstructor() !== null;
+}
+
+export interface RecognitionCallbacks {
+  lang?: string;
+  onInterim?: (transcript: string) => void;
+  onFinal: (transcript: string) => void;
+  onError: (messageTr: string) => void;
+  onEnd?: () => void;
+}
+
+export function startSpeechRecognition(callbacks: RecognitionCallbacks): {
+  stop: () => void;
+} {
+  const Ctor = getSpeechRecognitionConstructor();
+  if (!Ctor) {
+    callbacks.onError(
+      'Tarayıcınız mikrofonla konuşma tanıma (SpeechRecognition) özelliğini desteklemiyor. Chrome veya Edge tarayıcısını kullanabilirsiniz.'
+    );
+    return { stop: () => {} };
+  }
+
+  stopSpeaking();
+
+  const recognition = new Ctor();
+  recognition.lang = callbacks.lang || 'en-US';
+  recognition.continuous = false;
+  recognition.interimResults = true;
+  recognition.maxAlternatives = 1;
+
+  let finalTranscript = '';
+  let latestInterim = '';
+  let settled = false;
+
+  recognition.onresult = (event: BrowserSpeechRecognitionEvent) => {
+    let interim = '';
+    for (let i = event.resultIndex; i < event.results.length; i += 1) {
+      const res = event.results[i];
+      const text = res?.[0]?.transcript || '';
+      if (res.isFinal) {
+        finalTranscript += ` ${text}`;
+      } else {
+        interim += ` ${text}`;
+      }
+    }
+    latestInterim = `${finalTranscript} ${interim}`.trim();
+    callbacks.onInterim?.(latestInterim);
+  };
+
+  recognition.onerror = (event: BrowserSpeechRecognitionErrorEvent) => {
+    if (event.error === 'aborted') return;
+    settled = true;
+
+    const errorMap: Record<string, string> = {
+      'not-allowed':
+        'Mikrofon izni verilmedi. Tarayıcı adres çubuğundaki kilit/mikrofon simgesinden mikrofon iznini etkinleştirin.',
+      'service-not-allowed':
+        'Bu tarayıcıda konuşma tanıma servisine erişilemiyor.',
+      'audio-capture':
+        'Mikrofon bulunamadı. Cihazınıza bağlı bir mikrofon olduğundan emin olun.',
+      'no-speech':
+        'Ses algılanamadı. Lütfen mikrofona biraz daha yakın ve net konuşarak tekrar deneyin.',
+      network:
+        'Konuşma tanıma için ağ bağlantısı kurulamadı. İnternet bağlantınızı kontrol edin.',
+    };
+
+    callbacks.onError(
+      errorMap[event.error] ||
+        `Konuşma algılanırken bir sorun oluştu (${event.error}). Lütfen tekrar deneyin.`
+    );
+  };
+
+  recognition.onend = () => {
+    const output = (finalTranscript || latestInterim).trim();
+    if (!settled && output) {
+      settled = true;
+      callbacks.onFinal(output);
+    }
+    callbacks.onEnd?.();
+  };
+
+  try {
+    recognition.start();
+  } catch {
+    callbacks.onError('Mikrofon başlatılamadı. Lütfen tekrar deneyin.');
+  }
+
+  return {
+    stop: () => {
+      try {
+        recognition.stop();
+      } catch {
+        // sessizce geç
+      }
+    },
+  };
+}
+
+/* ---------------- Kelime Eşleştirme & Shadowing Doğruluk Analizi ---------------- */
+
+const NUMBER_WORD_MAP: Record<string, string> = {
+  '0': 'zero',
+  '1': 'one',
+  '2': 'two',
+  '3': 'three',
+  '4': 'four',
+  '5': 'five',
+  '6': 'six',
+  '7': 'seven',
+  '8': 'eight',
+  '9': 'nine',
+  '10': 'ten',
+  '11': 'eleven',
+  '12': 'twelve',
+  '15': 'fifteen',
+  '20': 'twenty',
+  '30': 'thirty',
+  '50': 'fifty',
+  '100': 'hundred',
+};
+
+function normalizeToken(word: string): string {
+  const cleaned = word
+    .toLowerCase()
+    .replace(/^[^a-z0-9']+|[^a-z0-9']+$/g, '')
+    .replace(/'/g, '');
+  return NUMBER_WORD_MAP[cleaned] || cleaned;
+}
+
+function levenshteinDistance(a: string, b: string): number {
+  if (a === b) return 0;
+  if (!a.length) return b.length;
+  if (!b.length) return a.length;
+
+  const dp: number[][] = Array.from({ length: a.length + 1 }, () =>
+    new Array<number>(b.length + 1).fill(0)
+  );
+
+  for (let i = 0; i <= a.length; i += 1) dp[i][0] = i;
+  for (let j = 0; j <= b.length; j += 1) dp[0][j] = j;
+
+  for (let i = 1; i <= a.length; i += 1) {
+    for (let j = 1; j <= b.length; j += 1) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      dp[i][j] = Math.min(
+        dp[i - 1][j] + 1,
+        dp[i][j - 1] + 1,
+        dp[i - 1][j - 1] + cost
+      );
+    }
+  }
+
+  return dp[a.length][b.length];
+}
+
+function wordSimilarity(normA: string, normB: string): number {
+  if (!normA || !normB) return 0;
+  if (normA === normB) return 1;
+  const maxLen = Math.max(normA.length, normB.length);
+  if (maxLen === 0) return 1;
+  const dist = levenshteinDistance(normA, normB);
+  return 1 - dist / maxLen;
+}
+
+export function evaluateSpokenSentence(
+  targetSentence: string,
+  spokenTranscript: string
+): SpeechEvaluationResult {
+  const targetDisplayWords = targetSentence
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  const targetNorm = targetDisplayWords.map(normalizeToken);
+
+  const spokenRawWords = spokenTranscript
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  const spokenNorm = spokenRawWords.map(normalizeToken).filter(Boolean);
+
+  if (targetDisplayWords.length === 0) {
+    return { accuracy: 0, items: [], transcript: spokenTranscript };
+  }
+
+  if (spokenNorm.length === 0) {
+    return {
+      accuracy: 0,
+      items: targetDisplayWords.map((w) => ({
+        targetWord: w,
+        status: 'missing',
+      })),
+      transcript: spokenTranscript,
+    };
+  }
+
+  const n = targetNorm.length;
+  const m = spokenNorm.length;
+
+  const scoreMatrix: number[][] = Array.from({ length: n + 1 }, () =>
+    new Array<number>(m + 1).fill(0)
+  );
+
+  for (let i = 1; i <= n; i += 1) {
+    for (let j = 1; j <= m; j += 1) {
+      const sim = wordSimilarity(targetNorm[i - 1], spokenNorm[j - 1]);
+      const matchGain = sim === 1 ? 2 : sim >= 0.7 ? 1.3 : -0.5;
+      scoreMatrix[i][j] = Math.max(
+        scoreMatrix[i - 1][j - 1] + matchGain,
+        scoreMatrix[i - 1][j],
+        scoreMatrix[i][j - 1]
+      );
+    }
+  }
+
+  const matchedSpokenIndex = new Array<number>(n).fill(-1);
+  let i = n;
+  let j = m;
+  while (i > 0 && j > 0) {
+    const sim = wordSimilarity(targetNorm[i - 1], spokenNorm[j - 1]);
+    const matchGain = sim === 1 ? 2 : sim >= 0.7 ? 1.3 : -0.5;
+    if (
+      sim >= 0.7 &&
+      Math.abs(
+        scoreMatrix[i][j] - (scoreMatrix[i - 1][j - 1] + matchGain)
+      ) < 1e-6
+    ) {
+      matchedSpokenIndex[i - 1] = j - 1;
+      i -= 1;
+      j -= 1;
+    } else if (scoreMatrix[i - 1][j] >= scoreMatrix[i][j - 1]) {
+      i -= 1;
+    } else {
+      j -= 1;
+    }
+  }
+
+  let earnedPoints = 0;
+  const items: WordComparisonItem[] = targetDisplayWords.map(
+    (displayWord, idx) => {
+      const sIdx = matchedSpokenIndex[idx];
+      if (sIdx === -1) {
+        return {
+          targetWord: displayWord,
+          status: 'missing',
+        };
+      }
+      const sim = wordSimilarity(targetNorm[idx], spokenNorm[sIdx]);
+      if (sim === 1) {
+        earnedPoints += 1;
+        return {
+          targetWord: displayWord,
+          spokenWord: spokenRawWords[sIdx],
+          status: 'correct',
+        };
+      }
+      earnedPoints += 0.75;
+      return {
+        targetWord: displayWord,
+        spokenWord: spokenRawWords[sIdx],
+        status: 'close',
+      };
+    }
+  );
+
+  const accuracy = Math.round((earnedPoints / targetDisplayWords.length) * 100);
+
+  return {
+    accuracy: Math.min(100, Math.max(0, accuracy)),
+    items,
+    transcript: spokenTranscript.trim(),
+  };
+}
