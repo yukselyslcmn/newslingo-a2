@@ -153,6 +153,55 @@ export function setActiveSpeechRate(rate: number): void {
   }
 }
 
+export function pauseSpeaking(): boolean {
+  if (activeAudio && !activeAudio.paused) {
+    try {
+      activeAudio.pause();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  if (
+    typeof window !== 'undefined' &&
+    'speechSynthesis' in window &&
+    window.speechSynthesis.speaking &&
+    !window.speechSynthesis.paused
+  ) {
+    try {
+      window.speechSynthesis.pause();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+export function resumeSpeaking(): boolean {
+  if (activeAudio && activeAudio.paused) {
+    try {
+      void activeAudio.play();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  if (
+    typeof window !== 'undefined' &&
+    'speechSynthesis' in window &&
+    window.speechSynthesis.paused
+  ) {
+    try {
+      window.speechSynthesis.resume();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
 export function stopSpeaking(): void {
   activePlaybackToken += 1;
 

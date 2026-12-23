@@ -15,6 +15,8 @@ import {
   Languages,
   Loader2,
   MousePointerClick,
+  Pause,
+  Play,
   Sparkles,
   Square,
   Type,
@@ -37,7 +39,9 @@ import {
   getPreferredAccent,
   getPreferredGender,
   isSpeechSynthesisSupported,
+  pauseSpeaking,
   prefetchSpeech,
+  resumeSpeaking,
   setActiveSpeechRate,
   setPreferredAccent,
   setPreferredGender,
@@ -149,6 +153,7 @@ export default function InteractiveReader({
   const [speakingMode, setSpeakingMode] = useState<SpeakingMode>({
     type: 'idle',
   });
+  const [isPaused, setIsPaused] = useState(false);
   const [audioLoading, setAudioLoading] = useState(false);
   const [ttsSupported, setTtsSupported] = useState(true);
   const [savedWordsSet, setSavedWordsSet] = useState<Set<string>>(new Set());
@@ -250,7 +255,19 @@ export default function InteractiveReader({
     playbackIdRef.current += 1;
     stopSpeaking();
     setAudioLoading(false);
+    setIsPaused(false);
     setSpeakingMode({ type: 'idle' });
+  };
+
+  const handleTogglePauseResume = () => {
+    if (audioLoading) return;
+    if (isPaused) {
+      if (resumeSpeaking()) {
+        setIsPaused(false);
+      }
+    } else if (pauseSpeaking()) {
+      setIsPaused(true);
+    }
   };
 
   const playSentenceQueue = (
@@ -259,6 +276,7 @@ export default function InteractiveReader({
   ) => {
     const sessionId = playbackIdRef.current + 1;
     playbackIdRef.current = sessionId;
+    setIsPaused(false);
 
     if (queue.length === 0) return;
     if (queue[1]?.text) {
@@ -269,6 +287,7 @@ export default function InteractiveReader({
       if (playbackIdRef.current !== sessionId) return;
       if (step >= queue.length) {
         setAudioLoading(false);
+        setIsPaused(false);
         setSpeakingMode({ type: 'idle' });
         return;
       }
@@ -298,6 +317,7 @@ export default function InteractiveReader({
         onError: () => {
           if (playbackIdRef.current === sessionId) {
             setAudioLoading(false);
+            setIsPaused(false);
             setSpeakingMode({ type: 'idle' });
           }
         },
@@ -309,7 +329,7 @@ export default function InteractiveReader({
 
   const handlePlayFullArticle = () => {
     if (speakingMode.type === 'full') {
-      handleStopAudio();
+      handleTogglePauseResume();
       return;
     }
 
@@ -331,7 +351,7 @@ export default function InteractiveReader({
       speakingMode.type === 'paragraph' &&
       speakingMode.paragraphIndex === pIdx
     ) {
-      handleStopAudio();
+      handleTogglePauseResume();
       return;
     }
 
@@ -598,7 +618,9 @@ export default function InteractiveReader({
                 onClick={handlePlayFullArticle}
                 className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold shadow-md transition-all sm:px-4 sm:py-2.5 sm:text-sm ${
                   speakingMode.type === 'full'
-                    ? 'bg-rose-500 text-white hover:bg-rose-600'
+                    ? isPaused
+                      ? 'bg-emerald-500 text-white hover:bg-emerald-400'
+                      : 'bg-amber-500 text-slate-950 hover:bg-amber-400'
                     : 'bg-blue-500 text-white hover:bg-blue-400'
                 }`}
               >
@@ -608,10 +630,15 @@ export default function InteractiveReader({
                       <Loader2 className="h-4 w-4 animate-spin" />
                       <span>Hazırlanıyor...</span>
                     </>
+                  ) : isPaused ? (
+                    <>
+                      <Play className="h-4 w-4 fill-current" />
+                      <span>Devam Et</span>
+                    </>
                   ) : (
                     <>
-                      <SoundBars light />
-                      <span>Durdur</span>
+                      <Pause className="h-4 w-4 fill-current" />
+                      <span>Duraklat</span>
                     </>
                   )
                 ) : (
@@ -621,6 +648,19 @@ export default function InteractiveReader({
                   </>
                 )}
               </button>
+
+              {speakingMode.type === 'full' && (
+                <button
+                  type="button"
+                  onClick={handleStopAudio}
+                  title="Oynatmayı Durdur"
+                  aria-label="Oynatmayı Durdur"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-rose-500/90 px-3 py-2 text-xs font-bold text-white shadow-md transition-colors hover:bg-rose-600 sm:py-2.5"
+                >
+                  <Square className="h-3.5 w-3.5 fill-current" />
+                  <span className="hidden sm:inline">Bitir</span>
+                </button>
+              )}
 
               <div
                 role="group"
@@ -950,42 +990,67 @@ export default function InteractiveReader({
                 )}
 
                 <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/60 pt-3 dark:border-slate-700/60">
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     {ttsSupported && (
-                      <button
-                        type="button"
-                        onClick={() => handlePlaySingleParagraph(idx)}
-                        className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold transition-all ${
-                          isParagraphActive
-                            ? 'bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300'
-                            : 'bg-blue-50 text-blue-700 hover:bg-blue-100 dark:bg-blue-500/15 dark:text-blue-300 dark:hover:bg-blue-500/25'
-                        }`}
-                      >
-                        {isParagraphActive ? (
-                          audioLoading ? (
-                            <>
-                              <Loader2 className="h-3.5 w-3.5 animate-spin text-rose-600" />
-                              <span>Hazırlanıyor...</span>
-                            </>
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => handlePlaySingleParagraph(idx)}
+                          className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold transition-all ${
+                            isParagraphActive
+                              ? isPaused
+                                ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200 dark:bg-emerald-500/20 dark:text-emerald-300'
+                                : 'bg-amber-100 text-amber-800 hover:bg-amber-200 dark:bg-amber-500/20 dark:text-amber-300'
+                              : 'bg-blue-50 text-blue-700 hover:bg-blue-100 dark:bg-blue-500/15 dark:text-blue-300 dark:hover:bg-blue-500/25'
+                          }`}
+                        >
+                          {isParagraphActive ? (
+                            audioLoading ? (
+                              <>
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                <span>Hazırlanıyor...</span>
+                              </>
+                            ) : isPaused ? (
+                              <>
+                                <Play className="h-3.5 w-3.5 fill-current" />
+                                <span>Devam Et</span>
+                              </>
+                            ) : (
+                              <>
+                                <Pause className="h-3.5 w-3.5 fill-current" />
+                                <span>Duraklat</span>
+                              </>
+                            )
                           ) : (
                             <>
-                              <Square className="h-3.5 w-3.5 fill-current" />
-                              <span>Durdur</span>
+                              <Volume2 className="h-3.5 w-3.5" />
+                              <span>Paragrafı Dinle</span>
                             </>
-                          )
-                        ) : (
-                          <>
-                            <Volume2 className="h-3.5 w-3.5" />
-                            <span>Paragrafı Dinle</span>
-                          </>
+                          )}
+                        </button>
+
+                        {isParagraphActive && (
+                          <button
+                            type="button"
+                            onClick={handleStopAudio}
+                            title="Baştan Durdur"
+                            aria-label="Oynatmayı Durdur"
+                            className="inline-flex items-center gap-1 rounded-xl bg-rose-100 px-3 py-2 text-xs font-bold text-rose-700 transition-colors hover:bg-rose-200 dark:bg-rose-500/20 dark:text-rose-300"
+                          >
+                            <Square className="h-3 w-3 fill-current" />
+                            <span>Durdur</span>
+                          </button>
                         )}
-                      </button>
+                      </>
                     )}
 
                     {isSpeakingThis && !audioLoading && (
                       <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 dark:text-blue-400">
-                        <SoundBars />
-                        <span>Cümle {speakingMode.sentenceIndex + 1}</span>
+                        {!isPaused && <SoundBars />}
+                        <span>
+                          Cümle {speakingMode.sentenceIndex + 1}
+                          {isPaused ? ' (Duraklatıldı)' : ''}
+                        </span>
                       </span>
                     )}
                   </div>
