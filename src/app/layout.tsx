@@ -1,22 +1,30 @@
 import type { Metadata, Viewport } from 'next';
-import { Inter } from 'next/font/google';
+import { Inter, Plus_Jakarta_Sans } from 'next/font/google';
 import './globals.css';
 import Navbar from '@/components/Navbar';
+import ServiceWorkerRegister from '@/components/ServiceWorkerRegister';
 
 const inter = Inter({
   subsets: ['latin', 'latin-ext'],
   display: 'swap',
+  variable: '--font-body',
+});
+
+const plusJakartaSans = Plus_Jakarta_Sans({
+  subsets: ['latin', 'latin-ext'],
+  display: 'swap',
+  variable: '--font-heading',
 });
 
 export const metadata: Metadata = {
-  title: 'NewsLingo A2 — Haberlerle İngilizce Geliştir',
+  title: 'NewsLingo — Haberlerle A2/B1 İngilizce Geliştir',
   description:
-    'Güncel İngilizce haberleri CEFR A2 seviyesinde okuyun, sesli dinleyin, bilmediğiniz kelimelere dokunarak çevirin ve Kelime Defterinize kaydedin.',
+    'Güncel İngilizce haberleri CEFR A2 ve B1 seviyesinde okuyun, doğal erkek İngilizce seslendirmeyle dinleyin, özet yazın ve konuşma pratiği yapın.',
   manifest: '/manifest.json',
   appleWebApp: {
     capable: true,
     statusBarStyle: 'default',
-    title: 'NewsLingo A2',
+    title: 'NewsLingo',
   },
   icons: {
     icon: '/icons/icon-192.svg',
@@ -36,10 +44,13 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="tr">
-      <body className={`${inter.className} min-h-screen bg-slate-50 text-slate-900`}>
+    <html lang="tr" className={`${inter.variable} ${plusJakartaSans.variable}`}>
+      <body
+        className={`${inter.className} min-h-screen text-slate-900`}
+      >
+        <ServiceWorkerRegister />
         <Navbar />
-        <main className="mx-auto max-w-4xl px-4 pb-24 pt-5 sm:px-6 sm:pb-14 sm:pt-7">
+        <main className="mx-auto max-w-5xl px-4 pb-24 pt-6 sm:px-6 sm:pb-16 sm:pt-8">
           {children}
         </main>
       </body>

@@ -24,8 +24,8 @@ import {
   Trophy,
 } from 'lucide-react';
 import {
-  DailyProgress,
   CefrLevel,
+  DailyProgress,
   NewsCategory,
   RawNewsItem,
   RoutineStepKey,
@@ -45,7 +45,7 @@ import {
 } from '@/lib/storage';
 
 const CATEGORIES: Array<{
-  id: NewsCategory;
+  id: Exclude<NewsCategory, 'custom'>;
   label: string;
   icon: React.ComponentType<{ className?: string }>;
 }> = [
@@ -61,10 +61,10 @@ const ROUTINE_STEPS_META: Array<{
   label: string;
   icon: React.ComponentType<{ className?: string }>;
 }> = [
-  { key: 'read', label: '1. Haberi Oku', icon: BookOpen },
-  { key: 'vocab', label: '2. Kelime Kaydet', icon: BookMarked },
-  { key: 'writing', label: '3. Özet Yaz', icon: PenLine },
-  { key: 'speaking', label: '4. Sesli Oku', icon: Mic },
+  { key: 'read', label: 'Oku & Dinle', icon: BookOpen },
+  { key: 'vocab', label: 'Kelime Kaydet', icon: BookMarked },
+  { key: 'writing', label: 'Özet Yaz', icon: PenLine },
+  { key: 'speaking', label: 'Sesli Tekrar', icon: Mic },
 ];
 
 function selectDailyRecommendedArticle(
@@ -88,7 +88,7 @@ function selectDailyRecommendedArticle(
 
 export default function HomePage() {
   const [selectedCategory, setSelectedCategory] =
-    useState<NewsCategory>('general');
+    useState<Exclude<NewsCategory, 'custom'>>('general');
   const [news, setNews] = useState<RawNewsItem[]>([]);
   const [dailyArticle, setDailyArticle] = useState<RawNewsItem | null>(null);
   const [dailyImgError, setDailyImgError] = useState(false);
@@ -130,34 +130,40 @@ export default function HomePage() {
     };
   }, []);
 
-  const loadNews = useCallback(async (category: NewsCategory) => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await fetch(`/api/news?category=${category}`);
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data?.error || 'Haberler alınamadı.');
-      }
-      const items = (data.items || []) as RawNewsItem[];
-      setNews(items);
-      saveRawNewsItems(items);
+  const loadNews = useCallback(
+    async (category: Exclude<NewsCategory, 'custom'>) => {
+      setLoading(true);
+      setError(null);
+      try {
+        const res = await fetch(`/api/news?category=${category}`);
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data?.error || 'Haberler alınamadı.');
+        }
+        const items = (data.items || []) as RawNewsItem[];
+        setNews(items);
+        saveRawNewsItems(items);
 
-      if (category === 'general' && items.length > 0) {
-        const picked = selectDailyRecommendedArticle(items, getTodayDateKey());
-        setDailyArticle(picked);
-        setDailyImgError(false);
+        if (category === 'general' && items.length > 0) {
+          const picked = selectDailyRecommendedArticle(
+            items,
+            getTodayDateKey()
+          );
+          setDailyArticle(picked);
+          setDailyImgError(false);
+        }
+      } catch (err) {
+        setError(
+          err instanceof Error
+            ? err.message
+            : 'Haber akışı yüklenirken bir sorun oluştu.'
+        );
+      } finally {
+        setLoading(false);
       }
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'Haber akışı yüklenirken bir sorun oluştu.'
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+    },
+    []
+  );
 
   useEffect(() => {
     loadNews(selectedCategory);
@@ -175,15 +181,76 @@ export default function HomePage() {
   }, [news, dailyArticle]);
 
   return (
-    <div className="space-y-6">
-      {/* Günlük İlerleme (4 Adım) + Günlük Seri (Streak) Paneli */}
-      <section className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-sm sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="space-y-7">
+      {/* Modern Bento Dashboard: Sol Günün Önerilen Haberi + Sağ Günlük Rutin & Seri */}
+      <section className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+        {/* Sol 7 Kolon: Günün Önerilen Haberi */}
+        <div className="lg:col-span-7">
+          {dailyArticle ? (
+            <Link
+              href={`/article/${dailyArticle.id}`}
+              onClick={() => saveRawNewsItems([dailyArticle])}
+              className="group relative flex h-full min-h-[300px] flex-col justify-end overflow-hidden rounded-3xl bg-slate-900 text-white shadow-lg shadow-slate-900/10 transition-all duration-300 hover:-translate-y-0.5 hover:shadow-xl"
+            >
+              {dailyArticle.imageUrl && !dailyImgError && (
+                <>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={dailyArticle.imageUrl}
+                    alt={dailyArticle.title}
+                    onError={() => setDailyImgError(true)}
+                    className="absolute inset-0 h-full w-full object-cover opacity-70 transition-transform duration-500 group-hover:scale-105"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/75 to-slate-950/20" />
+                </>
+              )}
+
+              <div className="relative z-10 flex flex-col justify-between p-6 sm:p-7">
+                <div className="mb-3 flex flex-wrap items-center gap-2 text-xs">
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-400 px-3 py-1 font-extrabold text-slate-950 shadow-sm">
+                    <Star className="h-3.5 w-3.5 fill-slate-950" />
+                    Günün Önerilen Haberi
+                  </span>
+                  <span className="rounded-full bg-white/15 px-2.5 py-1 font-semibold text-white backdrop-blur-md">
+                    {dailyArticle.source}
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-slate-200">
+                    <Clock className="h-3 w-3" />
+                    {formatRelativeDateTr(dailyArticle.pubDate)}
+                  </span>
+                </div>
+
+                <h1 className="text-xl font-extrabold leading-snug tracking-tight text-white sm:text-2xl">
+                  {dailyArticle.title}
+                </h1>
+
+                {dailyArticle.snippet && (
+                  <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-slate-200/90 sm:text-sm">
+                    {dailyArticle.snippet}
+                  </p>
+                )}
+
+                <div className="mt-5 flex items-center justify-between pt-1">
+                  <span className="inline-flex items-center gap-2 rounded-2xl bg-white px-4 py-2.5 text-xs font-extrabold text-slate-900 shadow-md transition-transform group-hover:translate-x-0.5 sm:text-sm">
+                    <Sparkles className="h-4 w-4 text-blue-600" />
+                    <span>{level} Pratiğine Başla</span>
+                    <ArrowRight className="h-4 w-4 text-blue-600" />
+                  </span>
+                </div>
+              </div>
+            </Link>
+          ) : (
+            <div className="h-full min-h-[280px] animate-pulse rounded-3xl bg-slate-200/70" />
+          )}
+        </div>
+
+        {/* Sağ 5 Kolon: Günlük 4 Adımlı Mini Rutin & Seri Kartı */}
+        <div className="flex flex-col justify-between rounded-3xl border border-slate-200/80 bg-white p-5 shadow-sm sm:p-6 lg:col-span-5">
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-3 py-1 text-xs font-bold text-blue-700">
                 <Sparkles className="h-3.5 w-3.5" />
-                Günlük {level} Mini Rutin
+                Günlük {level} Rutini
               </span>
 
               <span
@@ -204,148 +271,82 @@ export default function HomePage() {
               </span>
             </div>
 
-            <h1 className="mt-2 text-lg font-extrabold tracking-tight text-slate-900 sm:text-xl">
-              {completedStepsCount === 4
-                ? 'Tebrikler! Bugünkü 4 adımlı İngilizce rutinini tamamladın 🎉'
-                : 'Her gün 1 haberle Oku → Kelime Kaydet → Özet Yaz → Sesli Oku'}
-            </h1>
+            <div className="mt-4">
+              <div className="mb-1.5 flex items-center justify-between text-xs font-bold">
+                <span className="text-slate-700">
+                  {completedStepsCount === 4
+                    ? 'Bugünkü hedef tamamlandı!'
+                    : `Tamamlanan: ${completedStepsCount} / 4 Adım`}
+                </span>
+                <span
+                  className={
+                    completedStepsCount === 4
+                      ? 'text-emerald-600'
+                      : 'text-blue-600'
+                  }
+                >
+                  %{progressPercent}
+                </span>
+              </div>
+              <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
+                <div
+                  className={`h-full rounded-full transition-all duration-500 ${
+                    completedStepsCount === 4
+                      ? 'bg-emerald-500'
+                      : 'bg-gradient-to-r from-blue-600 to-indigo-600'
+                  }`}
+                  style={{ width: `${Math.max(5, progressPercent)}%` }}
+                />
+              </div>
+            </div>
+
+            <div className="mt-4 grid grid-cols-2 gap-2">
+              {ROUTINE_STEPS_META.map((step) => {
+                const done = dailyProgress.steps[step.key];
+                const StepIcon = step.icon;
+                return (
+                  <div
+                    key={step.key}
+                    className={`flex items-center gap-2 rounded-2xl border px-3 py-2.5 text-xs font-bold transition-colors ${
+                      done
+                        ? 'border-emerald-200 bg-emerald-50/80 text-emerald-800'
+                        : 'border-slate-200/70 bg-slate-50/70 text-slate-600'
+                    }`}
+                  >
+                    {done ? (
+                      <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+                    ) : (
+                      <Circle className="h-4 w-4 shrink-0 text-slate-300" />
+                    )}
+                    <StepIcon className="h-3.5 w-3.5 shrink-0 opacity-75" />
+                    <span className="truncate">{step.label}</span>
+                  </div>
+                );
+              })}
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="mt-4 grid grid-cols-2 gap-2 border-t border-slate-100 pt-4">
             <Link
               href="/custom"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-violet-200 bg-violet-50 px-3.5 py-2 text-xs font-bold text-violet-700 transition-colors hover:bg-violet-100"
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-violet-50 px-3 py-2.5 text-xs font-bold text-violet-700 transition-colors hover:bg-violet-100"
             >
               <FilePlus2 className="h-4 w-4" />
-              <span>Kendi Metnini Ekle</span>
+              <span>Metin Ekle</span>
             </Link>
-
             <Link
               href="/vocabulary"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-bold text-slate-700 transition-colors hover:bg-slate-100"
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-100 px-3 py-2.5 text-xs font-bold text-slate-700 transition-colors hover:bg-slate-200/80"
             >
               <BookMarked className="h-4 w-4 text-blue-600" />
               <span>{savedWordCount} Kelime</span>
             </Link>
           </div>
         </div>
-
-        {/* İlerleme Çubuğu */}
-        <div className="mt-4">
-          <div className="mb-1.5 flex items-center justify-between text-xs font-semibold">
-            <span className="text-slate-600">
-              Günlük İlerleme: {completedStepsCount} / 4 Adım
-            </span>
-            <span
-              className={
-                completedStepsCount === 4
-                  ? 'font-bold text-emerald-600'
-                  : 'text-blue-600'
-              }
-            >
-              %{progressPercent}
-            </span>
-          </div>
-          <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
-            <div
-              className={`h-full rounded-full transition-all duration-500 ${
-                completedStepsCount === 4 ? 'bg-emerald-500' : 'bg-blue-600'
-              }`}
-              style={{ width: `${Math.max(4, progressPercent)}%` }}
-            />
-          </div>
-        </div>
-
-        {/* 4 Adım Kutucukları */}
-        <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-          {ROUTINE_STEPS_META.map((step) => {
-            const done = dailyProgress.steps[step.key];
-            const StepIcon = step.icon;
-            return (
-              <div
-                key={step.key}
-                className={`flex items-center gap-2.5 rounded-2xl border p-3 text-xs font-semibold transition-colors ${
-                  done
-                    ? 'border-emerald-200 bg-emerald-50/80 text-emerald-800'
-                    : 'border-slate-200/70 bg-slate-50/70 text-slate-600'
-                }`}
-              >
-                {done ? (
-                  <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
-                ) : (
-                  <Circle className="h-4 w-4 shrink-0 text-slate-300" />
-                )}
-                <div className="flex items-center gap-1.5 truncate">
-                  <StepIcon className="h-3.5 w-3.5 shrink-0 opacity-80" />
-                  <span className="truncate">{step.label}</span>
-                </div>
-              </div>
-            );
-          })}
-        </div>
       </section>
 
-      {/* Günün Önerilen Haberi */}
-      {dailyArticle && (
-        <section aria-label="Günün Önerilen Haberi">
-          <Link
-            href={`/article/${dailyArticle.id}`}
-            onClick={() => saveRawNewsItems([dailyArticle])}
-            className="group relative flex flex-col overflow-hidden rounded-3xl bg-gradient-to-br from-blue-600 via-blue-700 to-indigo-800 text-white shadow-md transition-all hover:-translate-y-0.5 hover:shadow-lg md:flex-row"
-          >
-            {dailyArticle.imageUrl && !dailyImgError && (
-              <div className="relative aspect-[16/9] w-full shrink-0 overflow-hidden bg-blue-900/40 md:aspect-auto md:w-2/5">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={dailyArticle.imageUrl}
-                  alt={dailyArticle.title}
-                  onError={() => setDailyImgError(true)}
-                  className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-                />
-              </div>
-            )}
-
-            <div className="flex flex-1 flex-col justify-between p-5 sm:p-7">
-              <div>
-                <div className="mb-3 flex flex-wrap items-center gap-2 text-xs">
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-400/95 px-3 py-1 font-extrabold text-slate-950 shadow-sm">
-                    <Star className="h-3.5 w-3.5 fill-slate-950" />
-                    Günün Önerilen Haberi
-                  </span>
-                  <span className="font-semibold text-blue-100">
-                    {dailyArticle.source}
-                  </span>
-                  <span className="text-blue-300">•</span>
-                  <span className="inline-flex items-center gap-1 text-blue-100">
-                    <Clock className="h-3 w-3" />
-                    {formatRelativeDateTr(dailyArticle.pubDate)}
-                  </span>
-                </div>
-
-                <h2 className="text-xl font-extrabold leading-snug tracking-tight text-white sm:text-2xl">
-                  {dailyArticle.title}
-                </h2>
-
-                {dailyArticle.snippet && (
-                  <p className="mt-2.5 line-clamp-2 text-xs leading-relaxed text-blue-100 sm:text-sm">
-                    {dailyArticle.snippet}
-                  </p>
-                )}
-              </div>
-
-              <div className="mt-5 flex items-center justify-between border-t border-white/15 pt-3.5">
-                <span className="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2 text-xs font-extrabold text-blue-700 shadow-sm transition-transform group-hover:translate-x-0.5 sm:text-sm">
-                  <span>Günlük Pratiğe Başla (Oku • Yaz • Konuş)</span>
-                  <ArrowRight className="h-4 w-4" />
-                </span>
-              </div>
-            </div>
-          </Link>
-        </section>
-      )}
-
-      {/* Kategori Filtreleri ve Yenile Butonu */}
-      <div className="flex items-center justify-between gap-2 pt-1">
+      {/* Kategori Filtreleri & Keşfet Başlığı */}
+      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
         <div
           role="tablist"
           aria-label="Haber Kategorileri"
@@ -361,10 +362,10 @@ export default function HomePage() {
                 aria-selected={active}
                 type="button"
                 onClick={() => setSelectedCategory(cat.id)}
-                className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-4 py-2 text-xs font-semibold transition-all sm:text-sm ${
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-2xl border px-4 py-2 text-xs font-bold transition-all sm:text-sm ${
                   active
-                    ? 'border-blue-600 bg-blue-600 text-white shadow-sm'
-                    : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900'
+                    ? 'border-slate-900 bg-slate-900 text-white shadow-sm'
+                    : 'border-slate-200/80 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900'
                 }`}
               >
                 <Icon className="h-4 w-4" />
@@ -379,10 +380,10 @@ export default function HomePage() {
           onClick={() => loadNews(selectedCategory)}
           disabled={loading}
           title="Haberleri Yenile"
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-slate-200 bg-white p-2.5 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 disabled:opacity-50"
+          className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-2xl border border-slate-200/80 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-50"
         >
           <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
-          <span className="hidden sm:inline">Yenile</span>
+          <span>Yenile</span>
         </button>
       </div>
 
@@ -405,13 +406,13 @@ export default function HomePage() {
 
       {/* Yükleniyor İskeleti */}
       {loading && (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
           {Array.from({ length: 6 }).map((_, idx) => (
             <div
               key={idx}
-              className="animate-pulse overflow-hidden rounded-2xl border border-slate-200/70 bg-white p-4"
+              className="animate-pulse overflow-hidden rounded-3xl border border-slate-200/70 bg-white p-4"
             >
-              <div className="mb-3 h-40 w-full rounded-xl bg-slate-200/70" />
+              <div className="mb-3 h-40 w-full rounded-2xl bg-slate-200/70" />
               <div className="mb-2 h-4 w-28 rounded bg-slate-200" />
               <div className="mb-2 h-5 w-4/5 rounded bg-slate-200" />
               <div className="h-4 w-2/3 rounded bg-slate-100" />
@@ -420,11 +421,11 @@ export default function HomePage() {
         </div>
       )}
 
-      {/* Serbest Keşif Haber Listesi */}
+      {/* Modern 3 Kolonlu Haber Akışı */}
       {!loading && !error && feedItems.length > 0 && (
         <section
           aria-label="Güncel Haberler"
-          className="grid grid-cols-1 gap-4 md:grid-cols-2"
+          className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3"
         >
           {feedItems.map((item) => (
             <NewsCard key={item.id} item={item} />

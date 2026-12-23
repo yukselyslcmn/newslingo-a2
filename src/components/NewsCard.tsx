@@ -80,7 +80,10 @@ export default function NewsCard({ item, featured = false }: NewsCardProps) {
   }, []);
 
   const categoryInfo = CATEGORY_META[item.category] || CATEGORY_META.general;
-  const showImage = Boolean(item.imageUrl) && !imgError;
+  const showImage =
+    Boolean(item.imageUrl) &&
+    /^https?:\/\//i.test(item.imageUrl || '') &&
+    !imgError;
 
   const handleCacheBeforeNavigate = () => {
     saveRawNewsItems([item]);
@@ -90,7 +93,7 @@ export default function NewsCard({ item, featured = false }: NewsCardProps) {
     <Link
       href={`/article/${item.id}`}
       onClick={handleCacheBeforeNavigate}
-      className={`group flex flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-blue-300 hover:shadow-md ${
+      className={`group flex flex-col overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-sm transition-all duration-200 hover:-translate-y-1 hover:border-blue-300/90 hover:shadow-xl hover:shadow-blue-950/5 ${
         featured ? 'md:col-span-2 md:flex-row' : ''
       }`}
     >
@@ -99,7 +102,7 @@ export default function NewsCard({ item, featured = false }: NewsCardProps) {
           className={`relative shrink-0 overflow-hidden bg-slate-100 ${
             featured
               ? 'aspect-[16/9] w-full md:aspect-auto md:w-2/5'
-              : 'aspect-[16/9] w-full'
+              : 'aspect-[16/10] w-full'
           }`}
         >
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -108,20 +111,21 @@ export default function NewsCard({ item, featured = false }: NewsCardProps) {
             alt={item.title}
             loading="lazy"
             onError={() => setImgError(true)}
-            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+            className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
           />
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-slate-900/20 to-transparent" />
         </div>
       )}
 
-      <div className="flex flex-1 flex-col justify-between p-4 sm:p-5">
+      <div className="flex flex-1 flex-col justify-between p-5">
         <div>
           <div className="mb-2.5 flex flex-wrap items-center gap-2 text-xs">
             <span
-              className={`inline-flex items-center rounded-full border px-2.5 py-0.5 font-medium ${categoryInfo.badgeClass}`}
+              className={`inline-flex items-center rounded-full border px-2.5 py-0.5 font-semibold ${categoryInfo.badgeClass}`}
             >
               {categoryInfo.label}
             </span>
-            <span className="font-medium text-slate-600">{item.source}</span>
+            <span className="font-semibold text-slate-600">{item.source}</span>
             <span className="text-slate-300">•</span>
             <span className="inline-flex items-center gap-1 text-slate-500">
               <Clock className="h-3 w-3" />
@@ -129,28 +133,24 @@ export default function NewsCard({ item, featured = false }: NewsCardProps) {
             </span>
           </div>
 
-          <h2
-            className={`font-bold leading-snug text-slate-900 transition-colors group-hover:text-blue-600 ${
-              featured ? 'text-lg sm:text-xl' : 'text-base sm:text-lg'
-            }`}
-          >
+          <h2 className="text-base font-extrabold leading-snug tracking-tight text-slate-900 transition-colors group-hover:text-blue-600 sm:text-[17px]">
             {item.title}
           </h2>
 
           {item.snippet && (
-            <p className="mt-2 line-clamp-3 text-sm leading-relaxed text-slate-600">
+            <p className="mt-2 line-clamp-2 text-sm leading-relaxed text-slate-600">
               {item.snippet}
             </p>
           )}
         </div>
 
         <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3">
-          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600">
+          <span className="inline-flex items-center gap-1.5 text-xs font-bold text-blue-600">
             <Sparkles className="h-3.5 w-3.5" />
             {level} Seviyesinde Oku & Dinle
           </span>
-          <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-blue-50 text-blue-600 transition-transform group-hover:translate-x-0.5 group-hover:bg-blue-600 group-hover:text-white">
-            <ArrowRight className="h-4 w-4" />
+          <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-slate-100 text-slate-600 transition-all group-hover:translate-x-0.5 group-hover:bg-blue-600 group-hover:text-white">
+            <ArrowRight className="h-3.5 w-3.5" />
           </span>
         </div>
       </div>

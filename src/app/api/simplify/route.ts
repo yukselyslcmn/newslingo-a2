@@ -1,11 +1,22 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { simplifyArticleWithGemini } from '@/lib/gemini';
 import { generateArticleId, isValidCategory } from '@/lib/rss';
+import { checkRateLimit } from '@/lib/rateLimit';
 import { CefrLevel, NewsCategory } from '@/types';
 
 export const maxDuration = 30;
 
 export async function POST(request: NextRequest) {
+  const rate = checkRateLimit(request, 'simplify', 20, 60_000);
+  if (!rate.allowed) {
+    return NextResponse.json(
+      {
+        error: `Çok fazla haber dönüştürme isteği gönderildi. Lütfen ${rate.retryAfterSec} saniye bekleyin.`,
+      },
+      { status: 429 }
+    );
+  }
+
   try {
     const body = await request.json();
     const level: CefrLevel = body?.level === 'B1' ? 'B1' : 'A2';
@@ -46,12 +57,15 @@ export async function POST(request: NextRequest) {
     const simplified = await simplifyArticleWithGemini({
       id,
       level,
-      title,
-      contentOrSnippet: contentOrSnippet || title,
-      source,
-      link,
+      title: title.slice(0, 300),
+      contentOrSnippet: (contentOrSnippet || title).slice(0, 5000),
+      source: source.slice(0, 120),
+      link: link && /^https?:\/\//i.test(link) ? link.slice(0, 2048) : undefined,
       publishedAt,
-      imageUrl,
+      imageUrl:
+        imageUrl && /^https?:\/\//i.test(imageUrl)
+          ? imageUrl.slice(0, 2048)
+          : undefined,
       category,
       isCustom,
     });

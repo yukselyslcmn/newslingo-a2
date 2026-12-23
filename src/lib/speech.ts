@@ -1,7 +1,10 @@
 import { SpeechEvaluationResult, WordComparisonItem } from '@/types';
 
+export type VoiceAccent = 'us' | 'uk';
+
 export interface SpeakOptions {
   rate?: number;
+  accent?: VoiceAccent;
   lang?: string;
   onLoading?: (loading: boolean) => void;
   onStart?: () => void;
@@ -9,19 +12,45 @@ export interface SpeakOptions {
   onError?: () => void;
 }
 
+const ACCENT_STORAGE_KEY = 'newslingo_voice_accent';
+
+export function getPreferredAccent(): VoiceAccent {
+  if (typeof window === 'undefined') return 'us';
+  try {
+    return window.localStorage.getItem(ACCENT_STORAGE_KEY) === 'uk'
+      ? 'uk'
+      : 'us';
+  } catch {
+    return 'us';
+  }
+}
+
+export function setPreferredAccent(accent: VoiceAccent): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(ACCENT_STORAGE_KEY, accent);
+  } catch {
+    // sessizce geç
+  }
+}
+
 export function isSpeechSynthesisSupported(): boolean {
   return typeof window !== 'undefined' && typeof Audio !== 'undefined';
 }
 
-/* ---------------- Neural İngilizce Ses Oynatıcı & Önbellek ---------------- */
+/* ---------------- Neural Erkek İngilizce Ses Oynatıcı & Önbellek ---------------- */
 
 const clientAudioUrlCache = new Map<string, Promise<string>>();
 let activeAudio: HTMLAudioElement | null = null;
 let activePlaybackToken = 0;
 
-async function fetchNeuralAudioBlobUrl(text: string): Promise<string> {
+async function fetchNeuralAudioBlobUrl(
+  text: string,
+  accent: VoiceAccent
+): Promise<string> {
   const normalized = text.replace(/\s+/g, ' ').trim();
-  const existing = clientAudioUrlCache.get(normalized);
+  const cacheKey = `male:${accent}:${normalized}`;
+  const existing = clientAudioUrlCache.get(cacheKey);
   if (existing) {
     return existing;
   }
@@ -30,7 +59,7 @@ async function fetchNeuralAudioBlobUrl(text: string): Promise<string> {
     const response = await fetch('/api/tts', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text: normalized }),
+      body: JSON.stringify({ text: normalized, accent }),
     });
 
     if (!response.ok) {
@@ -40,21 +69,22 @@ async function fetchNeuralAudioBlobUrl(text: string): Promise<string> {
     const blob = await response.blob();
     return URL.createObjectURL(blob);
   })().catch((err) => {
-    clientAudioUrlCache.delete(normalized);
+    clientAudioUrlCache.delete(cacheKey);
     throw err;
   });
 
-  clientAudioUrlCache.set(normalized, promise);
+  clientAudioUrlCache.set(cacheKey, promise);
   return promise;
 }
 
 /**
  * Bir sonraki paragrafı arka planda önceden hazırlayarak geçişlerde bekleme süresini sıfırlar.
  */
-export function prefetchSpeech(text?: string): void {
+export function prefetchSpeech(text?: string, accent?: VoiceAccent): void {
   if (typeof window === 'undefined' || !text || !text.trim()) return;
-  fetchNeuralAudioBlobUrl(text).catch(() => {
-    // Önbellek ön yükleme hatalarını sessizce geç
+  const resolvedAccent = accent || getPreferredAccent();
+  fetchNeuralAudioBlobUrl(text, resolvedAccent).catch(() => {
+    // Ön yükleme hatalarını sessizce geç
   });
 }
 
@@ -91,7 +121,7 @@ export function stopSpeaking(): void {
   }
 }
 
-function tryOfflineBrowserEnglishVoice(
+function tryOfflineBrowserEnglishMaleVoice(
   text: string,
   options: SpeakOptions,
   token: number
@@ -105,18 +135,22 @@ function tryOfflineBrowserEnglishVoice(
   }
 
   const voices = window.speechSynthesis.getVoices() || [];
-  // Türkçe Windows sesine (örn. Microsoft Tolga tr-TR) düşmesini kesin olarak engelle;
-  // yalnızca gerçek bir İngilizce (en-*) sistem sesi kuruluysa çevrimdışı yedek olarak kullan.
-  const englishVoice = voices.find((v) =>
+  const englishVoices = voices.filter((v) =>
     v.lang.toLowerCase().startsWith('en')
   );
-  if (!englishVoice) {
+  if (englishVoices.length === 0) {
     return false;
   }
 
+  const maleKeywords = ['andrew', 'guy', 'ryan', 'david', 'mark', 'daniel', 'george', 'male'];
+  const preferred =
+    englishVoices.find((v) =>
+      maleKeywords.some((k) => v.name.toLowerCase().includes(k))
+    ) || englishVoices[0];
+
   const utterance = new SpeechSynthesisUtterance(text);
-  utterance.voice = englishVoice;
-  utterance.lang = englishVoice.lang;
+  utterance.voice = preferred;
+  utterance.lang = preferred.lang;
   utterance.rate = options.rate ?? 0.95;
 
   utterance.onstart = () => {
@@ -147,10 +181,11 @@ export function speakText(text: string, options: SpeakOptions = {}): void {
 
   stopSpeaking();
   const currentToken = activePlaybackToken;
+  const resolvedAccent = options.accent || getPreferredAccent();
 
   options.onLoading?.(true);
 
-  fetchNeuralAudioBlobUrl(cleaned)
+  fetchNeuralAudioBlobUrl(cleaned, resolvedAccent)
     .then(async (blobUrl) => {
       if (currentToken !== activePlaybackToken) {
         options.onLoading?.(false);
@@ -161,7 +196,6 @@ export function speakText(text: string, options: SpeakOptions = {}): void {
       const rate = options.rate ?? 1.0;
       audio.playbackRate = rate;
 
-      // Yavaşlatmada (0.8x) ses tonunun kalınlaşmasını önle (doğal insan tonunu koru)
       const pitchSafeAudio = audio as HTMLAudioElement & {
         preservesPitch?: boolean;
         webkitPreservesPitch?: boolean;
@@ -194,7 +228,7 @@ export function speakText(text: string, options: SpeakOptions = {}): void {
     })
     .catch(() => {
       if (currentToken !== activePlaybackToken) return;
-      const usedOfflineFallback = tryOfflineBrowserEnglishVoice(
+      const usedOfflineFallback = tryOfflineBrowserEnglishMaleVoice(
         cleaned,
         options,
         currentToken

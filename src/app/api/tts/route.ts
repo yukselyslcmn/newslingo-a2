@@ -1,22 +1,26 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { GoogleGenAI } from '@google/genai';
+import { MsEdgeTTS, OUTPUT_FORMAT } from 'msedge-tts';
 import { getGeminiApiKey } from '@/lib/gemini';
+import { checkRateLimit } from '@/lib/rateLimit';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 30;
 
+type VoiceAccent = 'us' | 'uk';
+
 interface CachedAudio {
   buffer: Buffer;
   contentType: string;
+  voiceLabel: string;
 }
 
-const MAX_CACHE_ITEMS = 80;
+const MAX_CACHE_ITEMS = 120;
 const ttsMemoryCache = new Map<string, CachedAudio>();
 
 function getFromCache(key: string): CachedAudio | undefined {
   const hit = ttsMemoryCache.get(key);
   if (hit) {
-    // LRU yenileme
     ttsMemoryCache.delete(key);
     ttsMemoryCache.set(key, hit);
   }
@@ -34,8 +38,17 @@ function setInCache(key: string, value: CachedAudio): void {
 }
 
 /**
- * Ham 16-bit PCM (L16) verisini tarayıcıların doğrudan çalabileceği RIFF WAV formatına dönüştürür.
+ * SSML XML özel karakterlerini güvenli şekilde kaçırır (örn. AT&T, S&P 500).
  */
+function sanitizeForSsml(raw: string): string {
+  return raw
+    .replace(/\s+/g, ' ')
+    .replace(/&/g, ' and ')
+    .replace(/[<>]/g, ' ')
+    .replace(/["]/g, '')
+    .trim();
+}
+
 function wrapPcm16AsWav(
   pcmData: Buffer,
   sampleRate = 24000,
@@ -51,8 +64,8 @@ function wrapPcm16AsWav(
   header.writeUInt32LE(36 + dataSize, 4);
   header.write('WAVE', 8);
   header.write('fmt ', 12);
-  header.writeUInt32LE(16, 16); // PCM chunk boyutu
-  header.writeUInt16LE(1, 20); // AudioFormat = 1 (PCM)
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
   header.writeUInt16LE(numChannels, 22);
   header.writeUInt32LE(sampleRate, 24);
   header.writeUInt32LE(byteRate, 28);
@@ -65,57 +78,130 @@ function wrapPcm16AsWav(
 }
 
 /**
- * Uzun metinleri doğal cümle/kelime sınırlarından <= 180 karakterlik parçalara böler.
+ * Birincil Motor: Microsoft Edge Neural Erkek İngilizce Sesleri
+ * - Kota sınırsız (Gemini 429 limitine takılmaz), doğal insan spiker kalitesinde erkek sesi
+ * - US: en-US-AndrewNeural (yedek: en-US-GuyNeural)
+ * - UK: en-GB-RyanNeural (yedek: en-US-AndrewNeural)
  */
-function splitTextForGoogleTts(text: string, maxLen = 180): string[] {
-  const normalized = text.replace(/\s+/g, ' ').trim();
-  if (normalized.length <= maxLen) return [normalized];
+async function synthesizeWithEdgeMaleNeural(
+  text: string,
+  accent: VoiceAccent
+): Promise<CachedAudio> {
+  const voices =
+    accent === 'uk'
+      ? ['en-GB-RyanNeural', 'en-US-AndrewNeural', 'en-US-GuyNeural']
+      : ['en-US-AndrewNeural', 'en-US-GuyNeural', 'en-GB-RyanNeural'];
 
-  const sentences = normalized.split(/(?<=[.!?;,:])\s+/);
-  const chunks: string[] = [];
-  let current = '';
+  const safeText = sanitizeForSsml(text);
+  let lastError: unknown;
 
-  for (const part of sentences) {
-    if (!part) continue;
-    if (part.length > maxLen) {
-      if (current) {
-        chunks.push(current.trim());
-        current = '';
+  for (const voice of voices) {
+    const tts = new MsEdgeTTS();
+    try {
+      await tts.setMetadata(
+        voice,
+        OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3
+      );
+      const { audioStream } = tts.toStream(safeText);
+      const chunks: Buffer[] = [];
+      for await (const chunk of audioStream) {
+        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
       }
-      const words = part.split(' ');
-      let wordChunk = '';
-      for (const w of words) {
-        if ((wordChunk + ' ' + w).trim().length <= maxLen) {
-          wordChunk = (wordChunk + ' ' + w).trim();
-        } else {
-          if (wordChunk) chunks.push(wordChunk);
-          wordChunk = w;
-        }
+      tts.close();
+
+      const buffer = Buffer.concat(chunks);
+      if (buffer.length > 100) {
+        return {
+          buffer,
+          contentType: 'audio/mpeg',
+          voiceLabel: voice,
+        };
       }
-      if (wordChunk) current = wordChunk;
-    } else if ((current + ' ' + part).trim().length <= maxLen) {
-      current = (current + ' ' + part).trim();
-    } else {
-      if (current) chunks.push(current);
-      current = part;
+    } catch (err) {
+      lastError = err;
+      try {
+        tts.close();
+      } catch {
+        // sessizce geç
+      }
     }
   }
 
-  if (current) chunks.push(current);
-  return chunks;
+  throw lastError || new Error('Edge Neural TTS ses üretemedi.');
 }
 
 /**
- * Hızlı ve doğal Google en-US Neural ses motoru (tek kelimeler ve yedek akış için ~300ms).
+ * Yedek Motor 1: Gemini Native Erkek Ses (Charon)
  */
-async function synthesizeWithGoogleNeuralEn(
-  text: string
+async function synthesizeWithGeminiMaleTts(
+  text: string,
+  apiKey: string
 ): Promise<CachedAudio> {
-  const chunks = splitTextForGoogleTts(text, 180);
+  const ai = new GoogleGenAI({ apiKey });
+  const response = await ai.models.generateContent({
+    model: 'gemini-3.8-flash-lite-tts',
+    contents: [{ parts: [{ text }] }],
+    config: {
+      responseModalities: ['AUDIO'],
+      speechConfig: {
+        voiceConfig: {
+          prebuiltVoiceConfig: {
+            voiceName: 'Charon', // Erkek haber spikeri sesi
+          },
+        },
+      },
+    },
+  });
+
+  const inlineData = response.candidates?.[0]?.content?.parts?.[0]?.inlineData;
+  if (!inlineData?.data) {
+    throw new Error('Gemini TTS boş ses verisi döndürdü.');
+  }
+
+  const rawBuffer = Buffer.from(inlineData.data, 'base64');
+  const magic = rawBuffer.subarray(0, 4).toString('ascii');
+  if (magic === 'RIFF') {
+    return {
+      buffer: rawBuffer,
+      contentType: 'audio/wav',
+      voiceLabel: 'gemini-Charon',
+    };
+  }
+
+  const rateMatch = inlineData.mimeType?.match(/rate=(\d+)/i);
+  const sampleRate = rateMatch ? Number(rateMatch[1]) : 24000;
+  return {
+    buffer: wrapPcm16AsWav(rawBuffer, sampleRate, 1),
+    contentType: 'audio/wav',
+    voiceLabel: 'gemini-Charon',
+  };
+}
+
+/**
+ * Son Çare Yedek Motor: Google Translate en-US/en-GB MP3
+ */
+async function synthesizeWithGoogleFallback(
+  text: string,
+  accent: VoiceAccent
+): Promise<CachedAudio> {
+  const tl = accent === 'uk' ? 'en-GB' : 'en-US';
+  const normalized = text.replace(/\s+/g, ' ').trim();
+  const chunks: string[] = [];
+  let rest = normalized;
+  while (rest.length > 0) {
+    if (rest.length <= 180) {
+      chunks.push(rest);
+      break;
+    }
+    let cut = rest.lastIndexOf(' ', 180);
+    if (cut < 40) cut = 180;
+    chunks.push(rest.slice(0, cut).trim());
+    rest = rest.slice(cut).trim();
+  }
 
   const buffers = await Promise.all(
     chunks.map(async (chunk) => {
-      const url = `https://translate.googleapis.com/translate_tts?client=gtx&ie=UTF-8&tl=en-US&q=${encodeURIComponent(
+      const url = `https://translate.googleapis.com/translate_tts?client=gtx&ie=UTF-8&tl=${tl}&q=${encodeURIComponent(
         chunk
       )}`;
       const res = await fetch(url, {
@@ -124,126 +210,75 @@ async function synthesizeWithGoogleNeuralEn(
             'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
         },
       });
-      if (!res.ok) {
-        throw new Error(`Google Neural TTS HTTP ${res.status}`);
-      }
-      const arr = await res.arrayBuffer();
-      return Buffer.from(arr);
+      if (!res.ok) throw new Error(`Google TTS HTTP ${res.status}`);
+      return Buffer.from(await res.arrayBuffer());
     })
   );
 
   return {
     buffer: Buffer.concat(buffers),
     contentType: 'audio/mpeg',
+    voiceLabel: `google-${tl}`,
   };
 }
 
-const GEMINI_TTS_MODELS = [
-  'gemini-3.8-flash-lite-tts',
-  'gemini-3.8-flash-tts',
-  'gemini-2.5-flash-preview-tts',
-];
-
-/**
- * Gemini Native Audio TTS (doğal ana dili İngilizce haber spikeri tonlaması).
- */
-async function synthesizeWithGeminiTts(
+async function generateMaleEnglishAudio(
   text: string,
-  apiKey: string
+  accent: VoiceAccent
 ): Promise<CachedAudio> {
-  const ai = new GoogleGenAI({ apiKey });
-  let lastErr: unknown;
-
-  for (const model of GEMINI_TTS_MODELS) {
-    try {
-      const response = await ai.models.generateContent({
-        model,
-        contents: [{ parts: [{ text }] }],
-        config: {
-          responseModalities: ['AUDIO'],
-          speechConfig: {
-            voiceConfig: {
-              prebuiltVoiceConfig: {
-                voiceName: 'Kore',
-              },
-            },
-          },
-        },
-      });
-
-      const inlineData =
-        response.candidates?.[0]?.content?.parts?.[0]?.inlineData;
-      if (!inlineData?.data) {
-        throw new Error('Gemini TTS boş ses verisi döndürdü.');
-      }
-
-      const rawBuffer = Buffer.from(inlineData.data, 'base64');
-      const magic = rawBuffer.subarray(0, 4).toString('ascii');
-
-      if (magic === 'RIFF') {
-        return {
-          buffer: rawBuffer,
-          contentType: 'audio/wav',
-        };
-      }
-
-      // L16 ham PCM döndüyse 24kHz WAV başlığı ekle
-      const rateMatch = inlineData.mimeType?.match(/rate=(\d+)/i);
-      const sampleRate = rateMatch ? Number(rateMatch[1]) : 24000;
-      return {
-        buffer: wrapPcm16AsWav(rawBuffer, sampleRate, 1),
-        contentType: 'audio/wav',
-      };
-    } catch (err) {
-      lastErr = err;
-      const msg = err instanceof Error ? err.message : String(err);
-      if (
-        msg.includes('404') ||
-        msg.includes('503') ||
-        msg.includes('UNAVAILABLE') ||
-        msg.includes('NOT_FOUND')
-      ) {
-        continue;
-      }
-      break;
-    }
-  }
-
-  throw lastErr || new Error('Gemini TTS başarısız oldu.');
-}
-
-async function generateEnglishAudio(text: string): Promise<CachedAudio> {
-  const normalizedKey = text.replace(/\s+/g, ' ').trim();
-  const cached = getFromCache(normalizedKey);
+  const normalized = text.replace(/\s+/g, ' ').trim();
+  const cacheKey = `male:${accent}:${normalized}`;
+  const cached = getFromCache(cacheKey);
   if (cached) return cached;
 
-  const wordCount = normalizedKey.split(/\s+/).filter(Boolean).length;
-  const apiKey = getGeminiApiKey();
+  // 1. Öncelik: Microsoft Edge Neural Erkek İngilizce Sesi (en-US-AndrewNeural / en-GB-RyanNeural)
+  try {
+    const edgeAudio = await synthesizeWithEdgeMaleNeural(normalized, accent);
+    setInCache(cacheKey, edgeAudio);
+    return edgeAudio;
+  } catch (err) {
+    console.warn(
+      '[/api/tts] Edge Neural TTS yedeğe geçiyor:',
+      err instanceof Error ? err.message : err
+    );
+  }
 
-  // Tek kelime veya 2 kelimelik kısa sözlük telaffuzlarında anında (~300ms) yanıt için Google Neural en-US,
-  // cümle ve paragraflarda doğal vurgu ve tonlama için öncelikle Gemini Neural TTS kullanılır.
-  if (apiKey && wordCount >= 3) {
+  // 2. Yedek: Gemini Erkek Ses (Charon)
+  const apiKey = getGeminiApiKey();
+  if (apiKey) {
     try {
-      const geminiAudio = await synthesizeWithGeminiTts(normalizedKey, apiKey);
-      setInCache(normalizedKey, geminiAudio);
+      const geminiAudio = await synthesizeWithGeminiMaleTts(normalized, apiKey);
+      setInCache(cacheKey, geminiAudio);
       return geminiAudio;
     } catch (err) {
       console.warn(
-        '[/api/tts] Gemini TTS yedek motora (Google Neural en-US) geçiyor:',
+        '[/api/tts] Gemini TTS yedeğe geçiyor:',
         err instanceof Error ? err.message : err
       );
     }
   }
 
-  const googleAudio = await synthesizeWithGoogleNeuralEn(normalizedKey);
-  setInCache(normalizedKey, googleAudio);
+  // 3. Son Çare: Google TTS
+  const googleAudio = await synthesizeWithGoogleFallback(normalized, accent);
+  setInCache(cacheKey, googleAudio);
   return googleAudio;
 }
 
 export async function POST(request: NextRequest) {
+  const rate = checkRateLimit(request, 'tts', 60, 60_000);
+  if (!rate.allowed) {
+    return NextResponse.json(
+      {
+        error: `Çok hızlı seslendirme isteği gönderildi. Lütfen ${rate.retryAfterSec} saniye bekleyin.`,
+      },
+      { status: 429 }
+    );
+  }
+
   try {
     const body = await request.json();
     const text = typeof body?.text === 'string' ? body.text.trim() : '';
+    const accent: VoiceAccent = body?.accent === 'uk' ? 'uk' : 'us';
 
     if (!text) {
       return NextResponse.json(
@@ -253,19 +288,20 @@ export async function POST(request: NextRequest) {
     }
 
     const clipped = text.slice(0, 1500);
-    const audio = await generateEnglishAudio(clipped);
+    const audio = await generateMaleEnglishAudio(clipped, accent);
 
     return new NextResponse(new Uint8Array(audio.buffer), {
       status: 200,
       headers: {
         'Content-Type': audio.contentType,
+        'X-TTS-Voice': audio.voiceLabel,
         'Cache-Control': 'public, max-age=86400',
       },
     });
   } catch (error) {
     console.error('[/api/tts] Hata:', error);
     return NextResponse.json(
-      { error: 'İngilizce seslendirme oluşturulamadı.' },
+      { error: 'İngilizce erkek seslendirmesi oluşturulamadı.' },
       { status: 500 }
     );
   }

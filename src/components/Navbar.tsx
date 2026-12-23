@@ -109,33 +109,32 @@ export default function Navbar() {
 
   return (
     <>
-      <header className="sticky top-0 z-40 border-b border-slate-200/80 bg-white/90 backdrop-blur-md">
-        <div className="mx-auto flex max-w-4xl items-center justify-between gap-2 px-4 py-3 sm:px-6">
-          {/* Sol: Logo + A2/B1 Seviye Anahtarı */}
-          <div className="flex items-center gap-2.5">
+      <header className="sticky top-0 z-40 border-b border-slate-200/70 bg-white/80 backdrop-blur-xl">
+        <div className="mx-auto flex h-16 max-w-5xl items-center justify-between gap-3 px-4 sm:px-6">
+          {/* Sol: Marka & A2/B1 Geçişi */}
+          <div className="flex items-center gap-3">
             <Link
               href="/"
-              className="flex items-center gap-2 transition-opacity hover:opacity-90"
+              className="group flex items-center gap-2.5 transition-opacity hover:opacity-95"
             >
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-sm">
-                <Sparkles className="h-5 w-5" />
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-blue-600 via-indigo-600 to-violet-600 text-white shadow-md shadow-blue-600/20 transition-transform group-hover:scale-105">
+                <Sparkles className="h-4 w-4" />
               </div>
-              <span className="text-base font-bold tracking-tight text-slate-900 sm:text-lg">
+              <span className="text-lg font-extrabold tracking-tight text-slate-900">
                 NewsLingo
               </span>
             </Link>
 
-            {/* A2 / B1 Seviye Geçiş Anahtarı */}
             <div
               role="group"
               aria-label="İngilizce Seviyesi Seçimi"
-              className="inline-flex rounded-xl border border-slate-200 bg-slate-100/90 p-0.5 text-xs font-extrabold"
+              className="inline-flex rounded-xl border border-slate-200/80 bg-slate-100/90 p-0.5 text-[11px] font-extrabold"
             >
               <button
                 type="button"
                 onClick={() => handleToggleLevel('A2')}
                 title="CEFR A2 Seviyesi"
-                className={`rounded-lg px-2 py-1 transition-all ${
+                className={`rounded-lg px-2.5 py-1 transition-all ${
                   level === 'A2'
                     ? 'bg-emerald-600 text-white shadow-sm'
                     : 'text-slate-600 hover:text-slate-900'
@@ -147,7 +146,7 @@ export default function Navbar() {
                 type="button"
                 onClick={() => handleToggleLevel('B1')}
                 title="CEFR B1 Seviyesi"
-                className={`rounded-lg px-2 py-1 transition-all ${
+                className={`rounded-lg px-2.5 py-1 transition-all ${
                   level === 'B1'
                     ? 'bg-indigo-600 text-white shadow-sm'
                     : 'text-slate-600 hover:text-slate-900'
@@ -158,37 +157,15 @@ export default function Navbar() {
             </div>
           </div>
 
-          {/* Masaüstü / Tablet Üst Menü */}
-          <div className="hidden items-center gap-1.5 sm:flex">
-            <div
-              title={
-                streak.completedToday
-                  ? 'Bugünkü çalışma serin aktif!'
-                  : 'Serini sürdürmek için bugün bir haber çalış'
-              }
-              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1.5 text-xs font-bold ${
-                streak.completedToday
-                  ? 'border-orange-200 bg-orange-50 text-orange-700'
-                  : 'border-slate-200 bg-slate-50 text-slate-600'
-              }`}
-            >
-              <Flame
-                className={`h-3.5 w-3.5 ${
-                  streak.completedToday
-                    ? 'fill-orange-500 text-orange-500'
-                    : 'text-slate-400'
-                }`}
-              />
-              <span>{streak.currentStreak}</span>
-            </div>
-
-            <nav className="flex items-center gap-1">
+          {/* Masaüstü / Tablet Menü */}
+          <div className="hidden items-center gap-2 sm:flex">
+            <nav className="flex items-center gap-1 rounded-2xl border border-slate-200/70 bg-slate-50/80 p-1">
               <Link
                 href="/"
-                className={`flex items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-medium transition-colors ${
+                className={`flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-sm font-semibold transition-all ${
                   isNewsActive
-                    ? 'bg-blue-50 text-blue-700'
-                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                    ? 'bg-white text-blue-700 shadow-sm ring-1 ring-slate-200/70'
+                    : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
                 <Newspaper className="h-4 w-4" />
@@ -197,10 +174,10 @@ export default function Navbar() {
 
               <Link
                 href="/custom"
-                className={`flex items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-medium transition-colors ${
+                className={`flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-sm font-semibold transition-all ${
                   isCustomActive
-                    ? 'bg-violet-50 text-violet-700'
-                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                    ? 'bg-white text-violet-700 shadow-sm ring-1 ring-slate-200/70'
+                    : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
                 <FilePlus2 className="h-4 w-4" />
@@ -209,21 +186,43 @@ export default function Navbar() {
 
               <Link
                 href="/vocabulary"
-                className={`flex items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-medium transition-colors ${
+                className={`flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-sm font-semibold transition-all ${
                   isVocabActive
-                    ? 'bg-blue-50 text-blue-700'
-                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                    ? 'bg-white text-blue-700 shadow-sm ring-1 ring-slate-200/70'
+                    : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
                 <BookMarked className="h-4 w-4" />
                 <span>Defter</span>
                 {wordCount > 0 && (
-                  <span className="inline-flex min-w-[20px] items-center justify-center rounded-full bg-blue-600 px-1.5 py-0.5 text-[11px] font-semibold leading-none text-white">
+                  <span className="inline-flex min-w-[20px] items-center justify-center rounded-full bg-blue-600 px-1.5 py-0.5 text-[11px] font-bold leading-none text-white">
                     {wordCount}
                   </span>
                 )}
               </Link>
             </nav>
+
+            <div
+              title={
+                streak.completedToday
+                  ? 'Bugünkü çalışma serin aktif!'
+                  : 'Serini sürdürmek için bugün bir haber çalış'
+              }
+              className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-2 text-xs font-extrabold ${
+                streak.completedToday
+                  ? 'border-orange-200 bg-orange-50 text-orange-700'
+                  : 'border-slate-200 bg-white text-slate-600'
+              }`}
+            >
+              <Flame
+                className={`h-4 w-4 ${
+                  streak.completedToday
+                    ? 'fill-orange-500 text-orange-500'
+                    : 'text-slate-400'
+                }`}
+              />
+              <span>{streak.currentStreak}</span>
+            </div>
 
             <button
               type="button"
@@ -233,10 +232,10 @@ export default function Navbar() {
                   ? `Bulut Senkronizasyonu Aktif (${userEmail})`
                   : 'PC & Mobil Senkronizasyon / Giriş'
               }
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors ${
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition-all ${
                 userEmail
                   ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                  : 'border-slate-200 bg-white text-slate-700 shadow-sm hover:border-blue-300 hover:text-blue-700'
               }`}
             >
               <Cloud className="h-4 w-4" />
@@ -244,13 +243,13 @@ export default function Navbar() {
             </button>
           </div>
 
-          {/* Mobil Üst Sağ Araçlar: Seri + Senkronizasyon */}
+          {/* Mobil Sağ Araçlar */}
           <div className="flex items-center gap-1.5 sm:hidden">
             <div
-              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-bold ${
+              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-extrabold ${
                 streak.completedToday
                   ? 'border-orange-200 bg-orange-50 text-orange-700'
-                  : 'border-slate-200 bg-slate-50 text-slate-600'
+                  : 'border-slate-200 bg-white text-slate-600'
               }`}
             >
               <Flame
@@ -267,30 +266,28 @@ export default function Navbar() {
               type="button"
               onClick={() => setAuthModalOpen(true)}
               aria-label="Bulut Senkronizasyon"
-              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold ${
+              className={`inline-flex items-center justify-center rounded-full border p-2 ${
                 userEmail
                   ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                  : 'border-slate-200 bg-slate-50 text-slate-700'
+                  : 'border-slate-200 bg-white text-slate-700'
               }`}
             >
-              <Cloud className="h-3.5 w-3.5" />
+              <Cloud className="h-4 w-4" />
             </button>
           </div>
         </div>
       </header>
 
-      {/* Mobil Öncelikli 3 Sekmeli Alt Çubuk */}
+      {/* Mobil Alt Gezinme Çubuğu */}
       <nav
         aria-label="Mobil Gezinme"
-        className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 backdrop-blur-md sm:hidden"
+        className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200/80 bg-white/95 shadow-[0_-4px_20px_rgba(15,23,42,0.06)] backdrop-blur-xl sm:hidden"
       >
         <div className="mx-auto grid max-w-md grid-cols-3">
           <Link
             href="/"
-            className={`flex flex-col items-center justify-center gap-1 py-2.5 text-xs font-medium transition-colors ${
-              isNewsActive
-                ? 'text-blue-600'
-                : 'text-slate-500 hover:text-slate-800'
+            className={`flex flex-col items-center justify-center gap-1 py-2.5 text-[11px] font-bold transition-colors ${
+              isNewsActive ? 'text-blue-600' : 'text-slate-500'
             }`}
           >
             <Newspaper className="h-5 w-5" />
@@ -299,10 +296,8 @@ export default function Navbar() {
 
           <Link
             href="/custom"
-            className={`flex flex-col items-center justify-center gap-1 py-2.5 text-xs font-medium transition-colors ${
-              isCustomActive
-                ? 'text-violet-600'
-                : 'text-slate-500 hover:text-slate-800'
+            className={`flex flex-col items-center justify-center gap-1 py-2.5 text-[11px] font-bold transition-colors ${
+              isCustomActive ? 'text-violet-600' : 'text-slate-500'
             }`}
           >
             <FilePlus2 className="h-5 w-5" />
@@ -311,10 +306,8 @@ export default function Navbar() {
 
           <Link
             href="/vocabulary"
-            className={`relative flex flex-col items-center justify-center gap-1 py-2.5 text-xs font-medium transition-colors ${
-              isVocabActive
-                ? 'text-blue-600'
-                : 'text-slate-500 hover:text-slate-800'
+            className={`relative flex flex-col items-center justify-center gap-1 py-2.5 text-[11px] font-bold transition-colors ${
+              isVocabActive ? 'text-blue-600' : 'text-slate-500'
             }`}
           >
             <div className="relative">

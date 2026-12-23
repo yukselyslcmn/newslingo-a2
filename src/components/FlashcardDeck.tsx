@@ -236,15 +236,7 @@ export default function FlashcardDeck({
             </div>
 
             {/* Çevrilebilir Flashcard */}
-            <div
-              role="button"
-              tabIndex={0}
-              onClick={() => setFlipped((f) => !f)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') setFlipped((f) => !f);
-              }}
-              className="flex min-h-[290px] cursor-pointer flex-col justify-between rounded-3xl border-2 border-slate-200/90 bg-white p-6 shadow-md transition-all hover:border-blue-300 sm:min-h-[320px] sm:p-8"
-            >
+            <div className="flex min-h-[290px] flex-col justify-between rounded-3xl border-2 border-slate-200/90 bg-white p-6 shadow-md transition-all hover:border-blue-300 sm:min-h-[320px] sm:p-8">
               <div className="flex items-center justify-between">
                 <span
                   className={`rounded-full px-3 py-1 text-xs font-bold ${
@@ -259,8 +251,7 @@ export default function FlashcardDeck({
                 {ttsSupported && (
                   <button
                     type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
+                    onClick={() => {
                       speakText(
                         flipped && currentCard.contextSentence
                           ? currentCard.contextSentence
@@ -276,46 +267,52 @@ export default function FlashcardDeck({
                 )}
               </div>
 
-              {!flipped ? (
-                <div className="my-6 text-center">
-                  <h3 className="text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">
-                    {currentCard.word}
-                  </h3>
-                  {currentCard.partOfSpeech && (
-                    <span className="mt-2 inline-block rounded-md bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-600">
-                      {currentCard.partOfSpeech}
-                    </span>
-                  )}
-                  {currentCard.contextSentence && (
-                    <p className="mx-auto mt-5 max-w-md text-sm italic leading-relaxed text-slate-500">
-                      &ldquo;{currentCard.contextSentence}&rdquo;
-                    </p>
-                  )}
-                </div>
-              ) : (
-                <div className="my-6 space-y-3 text-center">
-                  <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                    {currentCard.word}
+              <button
+                type="button"
+                onClick={() => setFlipped((f) => !f)}
+                className="flex flex-1 flex-col items-center justify-center text-center focus:outline-none"
+              >
+                {!flipped ? (
+                  <div className="my-6 text-center">
+                    <h3 className="text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">
+                      {currentCard.word}
+                    </h3>
+                    {currentCard.partOfSpeech && (
+                      <span className="mt-2 inline-block rounded-md bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-600">
+                        {currentCard.partOfSpeech}
+                      </span>
+                    )}
+                    {currentCard.contextSentence && (
+                      <p className="mx-auto mt-5 max-w-md text-sm italic leading-relaxed text-slate-500">
+                        &ldquo;{currentCard.contextSentence}&rdquo;
+                      </p>
+                    )}
                   </div>
-                  <h3 className="text-2xl font-extrabold text-blue-700 sm:text-3xl">
-                    {currentCard.translationTr}
-                  </h3>
-                  {currentCard.simpleDefinitionEn && (
-                    <p className="mx-auto max-w-md text-sm leading-relaxed text-slate-600">
-                      {currentCard.simpleDefinitionEn}
-                    </p>
-                  )}
-                </div>
-              )}
+                ) : (
+                  <div className="my-6 space-y-3 text-center">
+                    <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                      {currentCard.word}
+                    </div>
+                    <h3 className="text-2xl font-extrabold text-blue-700 sm:text-3xl">
+                      {currentCard.translationTr}
+                    </h3>
+                    {currentCard.simpleDefinitionEn && (
+                      <p className="mx-auto max-w-md text-sm leading-relaxed text-slate-600">
+                        {currentCard.simpleDefinitionEn}
+                      </p>
+                    )}
+                  </div>
+                )}
 
-              <div className="flex items-center justify-center gap-1.5 text-xs font-semibold text-slate-400">
-                <Eye className="h-3.5 w-3.5" />
-                <span>
-                  {flipped
-                    ? 'Kelimeye dönmek için karta dokun'
-                    : 'Anlamı görmek için karta dokun (veya Boşluk tuşu)'}
+                <span className="flex items-center justify-center gap-1.5 text-xs font-semibold text-slate-400">
+                  <Eye className="h-3.5 w-3.5" />
+                  <span>
+                    {flipped
+                      ? 'Kelimeye dönmek için karta dokun'
+                      : 'Anlamı görmek için karta dokun (veya Boşluk tuşu)'}
+                  </span>
                 </span>
-              </div>
+              </button>
             </div>
 
             {/* Alt Aksiyonlar: Tekrar Et / Biliyorum */}

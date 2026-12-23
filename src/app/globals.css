@@ -9,7 +9,35 @@
   }
 
   body {
-    @apply bg-slate-50 text-slate-900 antialiased selection:bg-blue-100 selection:text-blue-900;
+    @apply bg-[#f6f8fc] text-slate-900 antialiased selection:bg-indigo-100 selection:text-indigo-950;
+    background-image: radial-gradient(
+        circle at 12% 0%,
+        rgba(37, 99, 235, 0.08),
+        transparent 38%
+      ),
+      radial-gradient(
+        circle at 88% 2%,
+        rgba(99, 102, 241, 0.07),
+        transparent 36%
+      );
+    background-attachment: fixed;
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-heading), var(--font-body), ui-sans-serif, system-ui,
+      sans-serif;
+  }
+}
+
+@keyframes soundBar {
+  0%,
+  100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1);
   }
 }
 
@@ -20,5 +48,15 @@
   .no-scrollbar {
     -ms-overflow-style: none;
     scrollbar-width: none;
+  }
+
+  .animate-sound-bar-1 {
+    animation: soundBar 0.75s ease-in-out infinite;
+  }
+  .animate-sound-bar-2 {
+    animation: soundBar 0.75s ease-in-out 0.18s infinite;
+  }
+  .animate-sound-bar-3 {
+    animation: soundBar 0.75s ease-in-out 0.34s infinite;
   }
 }
