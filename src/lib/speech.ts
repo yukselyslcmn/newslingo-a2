@@ -15,6 +15,7 @@ export interface SpeakOptions {
   lang?: string;
   onLoading?: (loading: boolean) => void;
   onStart?: () => void;
+  onTimeUpdate?: (currentTime: number, duration: number) => void;
   onEnd?: () => void;
   onError?: () => void;
 }
@@ -151,6 +152,62 @@ export function setActiveSpeechRate(rate: number): void {
   if (activeAudio) {
     activeAudio.playbackRate = rate;
   }
+}
+
+export function getActiveSpeechPosition(): {
+  currentTime: number;
+  duration: number;
+} {
+  if (!activeAudio) return { currentTime: 0, duration: 0 };
+  const duration = Number.isFinite(activeAudio.duration)
+    ? activeAudio.duration
+    : 0;
+  return {
+    currentTime: activeAudio.currentTime || 0,
+    duration,
+  };
+}
+
+/**
+ * Aktif çalan ses içinde belirli saniye ileri/geri sarar.
+ * Cümle sınırına ulaşıldığında 'prev' veya 'next' sinyali döner.
+ */
+export function seekActiveSpeechBy(
+  deltaSeconds: number
+): 'seeked' | 'prev' | 'next' | 'none' {
+  if (!activeAudio) return 'none';
+  const duration = Number.isFinite(activeAudio.duration)
+    ? activeAudio.duration
+    : 0;
+  const current = activeAudio.currentTime || 0;
+
+  if (deltaSeconds < 0) {
+    if (current <= 1.8) {
+      return 'prev';
+    }
+    activeAudio.currentTime = Math.max(0, current + deltaSeconds);
+    return 'seeked';
+  }
+
+  if (duration > 0 && current + deltaSeconds >= duration - 0.35) {
+    return 'next';
+  }
+  if (duration > 0) {
+    activeAudio.currentTime = Math.min(duration - 0.1, current + deltaSeconds);
+    return 'seeked';
+  }
+  return 'next';
+}
+
+export function seekActiveSpeechToFraction(fraction: number): boolean {
+  if (!activeAudio) return false;
+  const duration = Number.isFinite(activeAudio.duration)
+    ? activeAudio.duration
+    : 0;
+  if (duration <= 0) return false;
+  const clamped = Math.min(0.98, Math.max(0, fraction));
+  activeAudio.currentTime = clamped * duration;
+  return true;
 }
 
 export function pauseSpeaking(): boolean {
@@ -319,6 +376,12 @@ export function speakText(text: string, options: SpeakOptions = {}): void {
         if (currentToken !== activePlaybackToken) return;
         options.onLoading?.(false);
         options.onStart?.();
+      };
+
+      audio.ontimeupdate = () => {
+        if (currentToken !== activePlaybackToken) return;
+        const dur = Number.isFinite(audio.duration) ? audio.duration : 0;
+        options.onTimeUpdate?.(audio.currentTime || 0, dur);
       };
 
       audio.onended = () => {

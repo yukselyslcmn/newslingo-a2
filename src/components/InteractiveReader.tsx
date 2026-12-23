@@ -17,6 +17,8 @@ import {
   MousePointerClick,
   Pause,
   Play,
+  RotateCcw,
+  RotateCw,
   Sparkles,
   Square,
   Type,
@@ -42,6 +44,8 @@ import {
   pauseSpeaking,
   prefetchSpeech,
   resumeSpeaking,
+  seekActiveSpeechBy,
+  seekActiveSpeechToFraction,
   setActiveSpeechRate,
   setPreferredAccent,
   setPreferredGender,
@@ -155,10 +159,18 @@ export default function InteractiveReader({
   });
   const [isPaused, setIsPaused] = useState(false);
   const [audioLoading, setAudioLoading] = useState(false);
+  const [activeStepIndex, setActiveStepIndex] = useState(0);
+  const [totalSteps, setTotalSteps] = useState(0);
+  const [stepProgress, setStepProgress] = useState(0); // 0..1 aktif cümle içi ilerleme
   const [ttsSupported, setTtsSupported] = useState(true);
   const [savedWordsSet, setSavedWordsSet] = useState<Set<string>>(new Set());
 
   const playbackIdRef = useRef(0);
+  const activeQueueRef = useRef<
+    Array<{ pIdx: number; sIdx: number; text: string }>
+  >([]);
+  const activeModeTypeRef = useRef<'full' | 'paragraph' | null>(null);
+  const activeStepRef = useRef(0);
   const speechRateRef = useRef<PlaybackRate>(0.9);
   const accentRef = useRef<VoiceAccent>('us');
   const genderRef = useRef<VoiceGender>('male');
@@ -254,8 +266,14 @@ export default function InteractiveReader({
   const handleStopAudio = () => {
     playbackIdRef.current += 1;
     stopSpeaking();
+    activeQueueRef.current = [];
+    activeModeTypeRef.current = null;
+    activeStepRef.current = 0;
     setAudioLoading(false);
     setIsPaused(false);
+    setActiveStepIndex(0);
+    setTotalSteps(0);
+    setStepProgress(0);
     setSpeakingMode({ type: 'idle' });
   };
 
@@ -272,15 +290,25 @@ export default function InteractiveReader({
 
   const playSentenceQueue = (
     queue: Array<{ pIdx: number; sIdx: number; text: string }>,
-    modeType: 'full' | 'paragraph'
+    modeType: 'full' | 'paragraph',
+    startAtStep = 0
   ) => {
     const sessionId = playbackIdRef.current + 1;
     playbackIdRef.current = sessionId;
+    activeQueueRef.current = queue;
+    activeModeTypeRef.current = modeType;
     setIsPaused(false);
+    setTotalSteps(queue.length);
 
     if (queue.length === 0) return;
-    if (queue[1]?.text) {
-      prefetchSpeech(queue[1].text, accentRef.current, genderRef.current);
+    const safeStart = Math.min(Math.max(0, startAtStep), queue.length - 1);
+
+    if (queue[safeStart + 1]?.text) {
+      prefetchSpeech(
+        queue[safeStart + 1].text,
+        accentRef.current,
+        genderRef.current
+      );
     }
 
     const playAt = (step: number) => {
@@ -288,6 +316,11 @@ export default function InteractiveReader({
       if (step >= queue.length) {
         setAudioLoading(false);
         setIsPaused(false);
+        setStepProgress(0);
+        setActiveStepIndex(0);
+        setTotalSteps(0);
+        activeQueueRef.current = [];
+        activeModeTypeRef.current = null;
         setSpeakingMode({ type: 'idle' });
         return;
       }
@@ -298,6 +331,9 @@ export default function InteractiveReader({
         prefetchSpeech(next.text, accentRef.current, genderRef.current);
       }
 
+      activeStepRef.current = step;
+      setActiveStepIndex(step);
+      setStepProgress(0);
       setSpeakingMode({
         type: modeType,
         paragraphIndex: current.pIdx,
@@ -313,18 +349,66 @@ export default function InteractiveReader({
             setAudioLoading(isLoading);
           }
         },
+        onTimeUpdate: (curr, dur) => {
+          if (playbackIdRef.current === sessionId && dur > 0) {
+            setStepProgress(Math.min(1, Math.max(0, curr / dur)));
+          }
+        },
         onEnd: () => playAt(step + 1),
         onError: () => {
           if (playbackIdRef.current === sessionId) {
             setAudioLoading(false);
             setIsPaused(false);
+            setStepProgress(0);
             setSpeakingMode({ type: 'idle' });
           }
         },
       });
     };
 
-    playAt(0);
+    playAt(safeStart);
+  };
+
+  /**
+   * -5 sn / +5 sn geri al veya ileri sar; cümle sınırında önceki/sonraki cümleye geçer.
+   */
+  const handleSkipSeconds = (deltaSeconds: number) => {
+    const queue = activeQueueRef.current;
+    const modeType = activeModeTypeRef.current;
+    if (!modeType || queue.length === 0) return;
+
+    const outcome = seekActiveSpeechBy(deltaSeconds);
+    if (outcome === 'prev') {
+      const prevStep = Math.max(0, activeStepRef.current - 1);
+      playSentenceQueue(queue, modeType, prevStep);
+    } else if (outcome === 'next') {
+      const nextStep = Math.min(queue.length - 1, activeStepRef.current + 1);
+      if (nextStep !== activeStepRef.current) {
+        playSentenceQueue(queue, modeType, nextStep);
+      }
+    }
+  };
+
+  /**
+   * Seek bar sürükleme/tıklama ile istenen konuma atlar (0 .. totalSteps).
+   */
+  const handleScrubTo = (rawValue: number) => {
+    const queue = activeQueueRef.current;
+    const modeType = activeModeTypeRef.current;
+    if (!modeType || queue.length === 0) return;
+
+    const clamped = Math.min(queue.length - 0.02, Math.max(0, rawValue));
+    const targetStep = Math.floor(clamped);
+    const inSentenceFraction = clamped - targetStep;
+
+    if (targetStep === activeStepRef.current) {
+      if (seekActiveSpeechToFraction(inSentenceFraction)) {
+        setStepProgress(inSentenceFraction);
+      }
+      return;
+    }
+
+    playSentenceQueue(queue, modeType, targetStep);
   };
 
   const handlePlayFullArticle = () => {
@@ -611,138 +695,182 @@ export default function InteractiveReader({
 
         {/* Stüdyo Ses Çubuğu */}
         {ttsSupported && (
-          <div className="flex flex-wrap items-center justify-between gap-2.5 bg-gradient-to-r from-slate-900 via-slate-900 to-indigo-950 px-4 py-3 text-white sm:px-7 sm:py-3.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={handlePlayFullArticle}
-                className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold shadow-md transition-all sm:px-4 sm:py-2.5 sm:text-sm ${
-                  speakingMode.type === 'full'
-                    ? isPaused
-                      ? 'bg-emerald-500 text-white hover:bg-emerald-400'
-                      : 'bg-amber-500 text-slate-950 hover:bg-amber-400'
-                    : 'bg-blue-500 text-white hover:bg-blue-400'
-                }`}
-              >
-                {speakingMode.type === 'full' ? (
-                  audioLoading ? (
-                    <>
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                      <span>Hazırlanıyor...</span>
-                    </>
-                  ) : isPaused ? (
-                    <>
-                      <Play className="h-4 w-4 fill-current" />
-                      <span>Devam Et</span>
-                    </>
-                  ) : (
-                    <>
-                      <Pause className="h-4 w-4 fill-current" />
-                      <span>Duraklat</span>
-                    </>
-                  )
-                ) : (
-                  <>
-                    <Headphones className="h-4 w-4" />
-                    <span>Haberi Dinle</span>
-                  </>
-                )}
-              </button>
-
-              {speakingMode.type === 'full' && (
+          <div className="bg-gradient-to-r from-slate-900 via-slate-900 to-indigo-950 px-4 py-3 text-white sm:px-7 sm:py-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={handleStopAudio}
-                  title="Oynatmayı Durdur"
-                  aria-label="Oynatmayı Durdur"
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-rose-500/90 px-3 py-2 text-xs font-bold text-white shadow-md transition-colors hover:bg-rose-600 sm:py-2.5"
+                  onClick={handlePlayFullArticle}
+                  className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold shadow-md transition-all sm:px-4 sm:py-2.5 sm:text-sm ${
+                    speakingMode.type === 'full'
+                      ? isPaused
+                        ? 'bg-emerald-500 text-white hover:bg-emerald-400'
+                        : 'bg-amber-500 text-slate-950 hover:bg-amber-400'
+                      : 'bg-blue-500 text-white hover:bg-blue-400'
+                  }`}
                 >
-                  <Square className="h-3.5 w-3.5 fill-current" />
-                  <span className="hidden sm:inline">Bitir</span>
+                  {speakingMode.type === 'full' ? (
+                    audioLoading ? (
+                      <>
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                        <span>Hazırlanıyor...</span>
+                      </>
+                    ) : isPaused ? (
+                      <>
+                        <Play className="h-4 w-4 fill-current" />
+                        <span>Devam Et</span>
+                      </>
+                    ) : (
+                      <>
+                        <Pause className="h-4 w-4 fill-current" />
+                        <span>Duraklat</span>
+                      </>
+                    )
+                  ) : (
+                    <>
+                      <Headphones className="h-4 w-4" />
+                      <span>Haberi Dinle</span>
+                    </>
+                  )}
                 </button>
-              )}
 
-              <div
-                role="group"
-                aria-label="Okuma hızı"
-                className="inline-flex rounded-xl bg-white/10 p-0.5 text-[11px] font-bold sm:text-xs"
-              >
-                {PLAYBACK_RATES.map((rate) => (
+                {speakingMode.type === 'full' && (
                   <button
-                    key={rate}
                     type="button"
-                    onClick={() => handleChangeSpeechRate(rate)}
-                    className={`rounded-lg px-2 py-1.5 transition-colors sm:px-2.5 ${
-                      speechRate === rate
-                        ? 'bg-white text-slate-900 shadow-sm'
+                    onClick={handleStopAudio}
+                    title="Oynatmayı Durdur"
+                    aria-label="Oynatmayı Durdur"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-rose-500/90 px-3 py-2 text-xs font-bold text-white shadow-md transition-colors hover:bg-rose-600 sm:py-2.5"
+                  >
+                    <Square className="h-3.5 w-3.5 fill-current" />
+                    <span className="hidden sm:inline">Bitir</span>
+                  </button>
+                )}
+
+                <div
+                  role="group"
+                  aria-label="Okuma hızı"
+                  className="inline-flex rounded-xl bg-white/10 p-0.5 text-[11px] font-bold sm:text-xs"
+                >
+                  {PLAYBACK_RATES.map((rate) => (
+                    <button
+                      key={rate}
+                      type="button"
+                      onClick={() => handleChangeSpeechRate(rate)}
+                      className={`rounded-lg px-2 py-1.5 transition-colors sm:px-2.5 ${
+                        speechRate === rate
+                          ? 'bg-white text-slate-900 shadow-sm'
+                          : 'text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      {rate}x
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <div
+                  role="group"
+                  aria-label="Spiker sesi"
+                  className="inline-flex items-center rounded-xl bg-white/10 p-0.5 text-xs font-semibold"
+                >
+                  <button
+                    type="button"
+                    onClick={() => handleChangeGender('male')}
+                    className={`rounded-lg px-2.5 py-1.5 transition-colors ${
+                      gender === 'male'
+                        ? 'bg-indigo-500 text-white shadow-sm'
                         : 'text-slate-300 hover:text-white'
                     }`}
                   >
-                    {rate}x
+                    Erkek
                   </button>
-                ))}
+                  <button
+                    type="button"
+                    onClick={() => handleChangeGender('female')}
+                    className={`rounded-lg px-2.5 py-1.5 transition-colors ${
+                      gender === 'female'
+                        ? 'bg-pink-500 text-white shadow-sm'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    Kadın
+                  </button>
+                </div>
+
+                <div
+                  role="group"
+                  aria-label="İngilizce aksan"
+                  className="inline-flex items-center rounded-xl bg-white/10 p-0.5 text-xs font-semibold"
+                >
+                  <button
+                    type="button"
+                    onClick={() => handleChangeAccent('us')}
+                    className={`rounded-lg px-2.5 py-1.5 transition-colors ${
+                      accent === 'us'
+                        ? 'bg-blue-500 text-white shadow-sm'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    US
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleChangeAccent('uk')}
+                    className={`rounded-lg px-2.5 py-1.5 transition-colors ${
+                      accent === 'uk'
+                        ? 'bg-blue-500 text-white shadow-sm'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    UK
+                  </button>
+                </div>
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <div
-                role="group"
-                aria-label="Spiker sesi"
-                className="inline-flex items-center rounded-xl bg-white/10 p-0.5 text-xs font-semibold"
-              >
+            {/* İleri / Geri Sarma Çubuğu (Haberi Dinle Aktifken) */}
+            {speakingMode.type === 'full' && totalSteps > 0 && (
+              <div className="mt-3 flex items-center gap-2.5 border-t border-white/10 pt-2.5">
                 <button
                   type="button"
-                  onClick={() => handleChangeGender('male')}
-                  className={`rounded-lg px-2.5 py-1.5 transition-colors ${
-                    gender === 'male'
-                      ? 'bg-indigo-500 text-white shadow-sm'
-                      : 'text-slate-300 hover:text-white'
-                  }`}
+                  onClick={() => handleSkipSeconds(-5)}
+                  title="5 sn Geri Al / Önceki Cümle"
+                  aria-label="Geri Al"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-white/10 px-2 py-1 text-[11px] font-bold text-slate-200 transition-colors hover:bg-white/20"
                 >
-                  Erkek
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  <span>-5s</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => handleChangeGender('female')}
-                  className={`rounded-lg px-2.5 py-1.5 transition-colors ${
-                    gender === 'female'
-                      ? 'bg-pink-500 text-white shadow-sm'
-                      : 'text-slate-300 hover:text-white'
-                  }`}
-                >
-                  Kadın
-                </button>
-              </div>
 
-              <div
-                role="group"
-                aria-label="İngilizce aksan"
-                className="inline-flex items-center rounded-xl bg-white/10 p-0.5 text-xs font-semibold"
-              >
+                <input
+                  type="range"
+                  min={0}
+                  max={totalSteps}
+                  step={0.02}
+                  value={Math.min(totalSteps, activeStepIndex + stepProgress)}
+                  onChange={(e) => handleScrubTo(Number(e.target.value))}
+                  aria-label="Ses oynatma konumu"
+                  className="h-1.5 flex-1 cursor-pointer appearance-none rounded-full bg-white/20 accent-blue-400"
+                />
+
                 <button
                   type="button"
-                  onClick={() => handleChangeAccent('us')}
-                  className={`rounded-lg px-2.5 py-1.5 transition-colors ${
-                    accent === 'us'
-                      ? 'bg-blue-500 text-white shadow-sm'
-                      : 'text-slate-300 hover:text-white'
-                  }`}
+                  onClick={() => handleSkipSeconds(5)}
+                  title="5 sn İleri Sar / Sonraki Cümle"
+                  aria-label="İleri Sar"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-white/10 px-2 py-1 text-[11px] font-bold text-slate-200 transition-colors hover:bg-white/20"
                 >
-                  US
+                  <span>+5s</span>
+                  <RotateCw className="h-3.5 w-3.5" />
                 </button>
-                <button
-                  type="button"
-                  onClick={() => handleChangeAccent('uk')}
-                  className={`rounded-lg px-2.5 py-1.5 transition-colors ${
-                    accent === 'uk'
-                      ? 'bg-blue-500 text-white shadow-sm'
-                      : 'text-slate-300 hover:text-white'
-                  }`}
-                >
-                  UK
-                </button>
+
+                <span className="shrink-0 text-[11px] font-bold tabular-nums text-slate-300">
+                  {activeStepIndex + 1}/{totalSteps}
+                </span>
               </div>
-            </div>
+            )}
           </div>
         )}
 
@@ -1074,6 +1202,48 @@ export default function InteractiveReader({
                     </button>
                   )}
                 </div>
+
+                {/* Paragraf İçi İleri / Geri Sarma Çubuğu */}
+                {isParagraphActive && totalSteps > 0 && (
+                  <div className="mt-3 flex items-center gap-2 rounded-2xl border border-blue-200/70 bg-blue-50/70 px-3 py-2 dark:border-blue-500/30 dark:bg-blue-950/40">
+                    <button
+                      type="button"
+                      onClick={() => handleSkipSeconds(-5)}
+                      title="5 sn Geri Al / Önceki Cümle"
+                      aria-label="Geri Al"
+                      className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-white px-2 py-1 text-[11px] font-bold text-slate-700 shadow-sm hover:bg-slate-100 dark:bg-slate-800 dark:text-slate-200"
+                    >
+                      <RotateCcw className="h-3 w-3" />
+                      <span>-5s</span>
+                    </button>
+
+                    <input
+                      type="range"
+                      min={0}
+                      max={totalSteps}
+                      step={0.02}
+                      value={Math.min(totalSteps, activeStepIndex + stepProgress)}
+                      onChange={(e) => handleScrubTo(Number(e.target.value))}
+                      aria-label="Paragraf ses konumu"
+                      className="h-1.5 flex-1 cursor-pointer appearance-none rounded-full bg-blue-200 accent-blue-600 dark:bg-slate-700 dark:accent-blue-400"
+                    />
+
+                    <button
+                      type="button"
+                      onClick={() => handleSkipSeconds(5)}
+                      title="5 sn İleri Sar / Sonraki Cümle"
+                      aria-label="İleri Sar"
+                      className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-white px-2 py-1 text-[11px] font-bold text-slate-700 shadow-sm hover:bg-slate-100 dark:bg-slate-800 dark:text-slate-200"
+                    >
+                      <span>+5s</span>
+                      <RotateCw className="h-3 w-3" />
+                    </button>
+
+                    <span className="shrink-0 text-[11px] font-bold tabular-nums text-blue-700 dark:text-blue-300">
+                      {activeStepIndex + 1}/{totalSteps}
+                    </span>
+                  </div>
+                )}
 
                 {!parallelMode && isTranslationVisible && (
                   <div className="mt-3 rounded-2xl border border-indigo-100 bg-indigo-50/50 p-4 text-sm leading-relaxed text-slate-700 dark:border-indigo-900/50 dark:bg-indigo-950/40 dark:text-slate-200">
