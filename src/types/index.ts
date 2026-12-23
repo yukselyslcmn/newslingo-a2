@@ -1,4 +1,8 @@
-export type CefrLevel = 'A2' | 'B1';
+export type CefrLevel = 'A2' | 'B1' | 'B2';
+
+export type VoiceAccent = 'us' | 'uk';
+export type VoiceGender = 'male' | 'female';
+export type PlaybackRate = 0.75 | 0.9 | 1.0 | 1.15;
 
 export type NewsCategory =
   | 'general'
@@ -32,6 +36,28 @@ export interface KeyVocabulary {
   example: string;
 }
 
+export interface QuizQuestion {
+  questionEn: string;
+  questionTr: string;
+  options: string[];
+  correctIndex: number;
+  explanationTr: string;
+}
+
+export interface GrammarPoint {
+  pattern: string;
+  exampleEn: string;
+  explanationTr: string;
+}
+
+export interface ClozeExercise {
+  fullSentence: string;
+  blankSentence: string;
+  answer: string;
+  hintTr: string;
+  distractors: string[];
+}
+
 export interface SimplifiedArticle {
   id: string;
   level?: CefrLevel;
@@ -42,14 +68,19 @@ export interface SimplifiedArticle {
   publishedAt: string;
   paragraphs: SimplifiedParagraph[];
   keyVocabulary: KeyVocabulary[];
-  speakingSentences: string[]; // Konuşma pratiği için 3-5 kısa cümle
-  writingPromptEn: string;     // Örn: "Summarize this news in 2-3 simple sentences."
-  writingPromptTr: string;     // Örn: "Bu haberi 2-3 basit İngilizce cümleyle özetle."
+  speakingSentences: string[];
+  writingPromptEn: string;
+  writingPromptTr: string;
+  quiz?: QuizQuestion[];
+  grammarPoints?: GrammarPoint[];
+  clozeExercises?: ClozeExercise[];
   originalUrl?: string;
   originalText?: string;
+  fullTextExtracted?: boolean;
   imageUrl?: string;
   category?: NewsCategory;
   isCustom?: boolean;
+  fromSharedCache?: boolean;
   isDemoFallback?: boolean;
   fallbackNotice?: string;
 }
@@ -65,10 +96,10 @@ export interface WordLookupResult {
 }
 
 export interface WritingFeedback {
-  score: number;               // 0-100 arası anlaşılırlık ve dilbilgisi puanı
-  correctedText: string;       // Düzeltilmiş İngilizce metin
-  naturalAlternative: string;  // Daha doğal alternatif
-  explanationTr: string;       // Türkçe kısa, motive edici açıklama
+  score: number;
+  correctedText: string;
+  naturalAlternative: string;
+  explanationTr: string;
   mistakes: Array<{
     original: string;
     fixed: string;
@@ -76,6 +107,8 @@ export interface WritingFeedback {
   }>;
   isDemoFallback?: boolean;
 }
+
+export type SrsRating = 'again' | 'good' | 'easy';
 
 export interface SavedWord {
   id: string;
@@ -89,9 +122,13 @@ export interface SavedWord {
   articleId?: string;
   savedAt: string;
   mastered: boolean;
+  srsStage?: number;
+  nextReviewAt?: string;
+  lastReviewedAt?: string;
+  reviewCount?: number;
 }
 
-/* ---------------- Faz 2 & 3: Günlük Rutin, Seri, Konuşma ve Senkronizasyon ---------------- */
+/* ---------------- Günlük Rutin, Seri, Konuşma, Quiz, Sohbet & İstatistik ---------------- */
 
 export type RoutineStepKey = 'read' | 'vocab' | 'writing' | 'speaking';
 
@@ -103,7 +140,7 @@ export interface RoutineStepsState {
 }
 
 export interface DailyProgress {
-  date: string; // YYYY-MM-DD (yerel tarih)
+  date: string;
   steps: RoutineStepsState;
   activeArticleIds: string[];
 }
@@ -111,7 +148,7 @@ export interface DailyProgress {
 export interface StreakData {
   currentStreak: number;
   longestStreak: number;
-  lastActiveDate: string | null; // YYYY-MM-DD
+  lastActiveDate: string | null;
   completedToday: boolean;
 }
 
@@ -128,12 +165,59 @@ export interface WordComparisonItem {
   targetWord: string;
   spokenWord?: string;
   status: WordComparisonStatus;
+  tipTr?: string;
 }
 
 export interface SpeechEvaluationResult {
-  accuracy: number; // 0-100
+  accuracy: number;
+  fluencyScore?: number;
+  overallScore?: number;
+  feedbackTr?: string;
+  engine?: 'gemini-audio' | 'web-speech';
   items: WordComparisonItem[];
   transcript: string;
+}
+
+export interface DailyStatsEntry {
+  date: string;
+  articlesRead: number;
+  wordsSaved: number;
+  flashcardsReviewed: number;
+  quizScores: number[];
+  writingScores: number[];
+  speakingScores: number[];
+}
+
+export interface MistakeLogEntry {
+  id: string;
+  type: 'writing' | 'pronunciation';
+  original: string;
+  correction: string;
+  reasonTr: string;
+  articleTitle: string;
+  createdAt: string;
+}
+
+export interface ChatMessage {
+  id: string;
+  role: 'assistant' | 'user';
+  textEn: string;
+  translationTr?: string;
+  correctionTipTr?: string;
+  betterWayEn?: string;
+  createdAt: string;
+}
+
+export interface DailyBriefingData {
+  date: string;
+  level: CefrLevel;
+  headlineTr: string;
+  segments: Array<{
+    source: string;
+    title: string;
+    textEn: string;
+    textTr: string;
+  }>;
 }
 
 export interface SyncStatusInfo {

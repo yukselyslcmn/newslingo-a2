@@ -1,6 +1,24 @@
 import type { NextConfig } from 'next';
 
+const contentSecurityPolicy = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob: https: http:",
+  "font-src 'self' data:",
+  "media-src 'self' blob: data:",
+  "connect-src 'self' https://*.supabase.co wss://*.supabase.co",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join('; ');
+
 const securityHeaders = [
+  {
+    key: 'Content-Security-Policy',
+    value: contentSecurityPolicy,
+  },
   {
     key: 'X-Content-Type-Options',
     value: 'nosniff',
@@ -19,7 +37,6 @@ const securityHeaders = [
   },
   {
     key: 'Permissions-Policy',
-    // Konuşma pratiği için yalnızca kendi kaynağımızda mikrofon iznine izin ver
     value: 'camera=(), geolocation=(), payment=(), microphone=(self)',
   },
   {

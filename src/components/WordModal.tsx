@@ -182,10 +182,10 @@ export default function WordModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md rounded-t-3xl border border-slate-200 bg-white p-5 shadow-2xl sm:rounded-3xl sm:p-6"
+        className="w-full max-w-md rounded-t-3xl border border-slate-200 bg-white p-5 shadow-2xl sm:rounded-3xl sm:p-6 dark:border-slate-800 dark:bg-slate-900"
       >
         {/* Mobil Tutamaç Çizgisi */}
-        <div className="mx-auto mb-3 h-1.5 w-12 rounded-full bg-slate-200 sm:hidden" />
+        <div className="mx-auto mb-3 h-1.5 w-12 rounded-full bg-slate-200 sm:hidden dark:bg-slate-700" />
 
         {/* Üst Başlık ve Seslendirme */}
         <div className="flex items-start justify-between gap-3">
@@ -193,7 +193,7 @@ export default function WordModal({
             <div className="flex flex-wrap items-center gap-2.5">
               <h3
                 id="word-modal-title"
-                className="text-2xl font-bold tracking-tight text-slate-900"
+                className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white"
               >
                 {result?.word || word}
               </h3>
@@ -253,29 +253,29 @@ export default function WordModal({
           )}
 
           {error && (
-            <div className="flex items-start gap-2.5 rounded-2xl border border-rose-200 bg-rose-50 p-3.5 text-sm text-rose-700">
+            <div className="flex items-start gap-2.5 overflow-hidden rounded-2xl border border-rose-200 bg-rose-50 p-3.5 text-sm text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-200">
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-              <span>{error}</span>
+              <span className="min-w-0 break-words">{error}</span>
             </div>
           )}
 
           {result && !loading && (
             <>
-              <div className="rounded-2xl border border-blue-100 bg-blue-50/70 p-3.5">
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-blue-600">
+              <div className="rounded-2xl border border-blue-100 bg-blue-50/70 p-3.5 dark:border-blue-900/50 dark:bg-blue-950/40">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-blue-600 dark:text-blue-400">
                   Bu Cümledeki Türkçe Anlamı
                 </div>
-                <div className="mt-1 text-lg font-bold text-slate-900">
+                <div className="mt-1 text-lg font-bold text-slate-900 dark:text-white">
                   {result.translationTr}
                 </div>
               </div>
 
               {result.simpleDefinitionEn && (
-                <div className="rounded-2xl border border-slate-200/80 bg-slate-50/80 p-3.5">
-                  <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                <div className="rounded-2xl border border-slate-200/80 bg-slate-50/80 p-3.5 dark:border-slate-800 dark:bg-slate-800/60">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                     Basit İngilizce Açıklama ({getPreferredLevel()})
                   </div>
-                  <p className="mt-1 text-sm leading-relaxed text-slate-700">
+                  <p className="mt-1 text-sm leading-relaxed text-slate-700 dark:text-slate-200">
                     {result.simpleDefinitionEn}
                   </p>
                 </div>
@@ -290,7 +290,7 @@ export default function WordModal({
           )}
 
           {contextSentence && (
-            <div className="rounded-2xl border border-slate-200/70 bg-white p-3.5">
+            <div className="rounded-2xl border border-slate-200/70 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-800/40">
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                   Haberdeki Cümle
@@ -298,13 +298,13 @@ export default function WordModal({
                 <button
                   type="button"
                   onClick={handleSpeakSentence}
-                  className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:text-blue-700"
+                  className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:text-blue-700 dark:text-blue-400"
                 >
                   <Volume2 className="h-3.5 w-3.5" />
                   Cümleyi Dinle
                 </button>
               </div>
-              <p className="mt-1.5 text-sm leading-relaxed text-slate-700">
+              <p className="mt-1.5 text-sm leading-relaxed text-slate-700 dark:text-slate-200">
                 {highlightWordInSentence(contextSentence, word)}
               </p>
             </div>

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import {
   AlertCircle,
   ArrowRight,
+  Bookmark,
   BookMarked,
   BookOpen,
   CheckCircle2,
@@ -15,13 +16,16 @@ import {
   FilePlus2,
   Flame,
   FlaskConical,
+  Globe2,
   Mic,
   Palette,
   PenLine,
   RefreshCw,
+  Search,
   Sparkles,
   Star,
   Trophy,
+  X,
 } from 'lucide-react';
 import {
   CefrLevel,
@@ -32,8 +36,12 @@ import {
   StreakData,
 } from '@/types';
 import NewsCard, { formatRelativeDateTr } from '@/components/NewsCard';
+import DailyBriefingPlayer from '@/components/DailyBriefingPlayer';
 import {
+  BOOKMARKS_UPDATED_EVENT,
+  getBookmarkedArticles,
   getDailyProgress,
+  getDueWords,
   getPreferredLevel,
   getSavedWords,
   getStreakData,
@@ -43,6 +51,8 @@ import {
   saveRawNewsItems,
   VOCAB_UPDATED_EVENT,
 } from '@/lib/storage';
+
+type HomeCategoryTab = Exclude<NewsCategory, 'custom'> | 'bookmarks';
 
 const CATEGORIES: Array<{
   id: Exclude<NewsCategory, 'custom'>;
@@ -88,13 +98,20 @@ function selectDailyRecommendedArticle(
 
 export default function HomePage() {
   const [selectedCategory, setSelectedCategory] =
-    useState<Exclude<NewsCategory, 'custom'>>('general');
+    useState<HomeCategoryTab>('general');
+  const [selectedSource, setSelectedSource] = useState<string>('ALL');
+  const [searchQuery, setSearchQuery] = useState<string>('');
   const [news, setNews] = useState<RawNewsItem[]>([]);
+  const [bookmarks, setBookmarks] = useState<RawNewsItem[]>([]);
+  const [refreshIntervalMinutes, setRefreshIntervalMinutes] =
+    useState<number>(20);
+  const [lastUpdatedAt, setLastUpdatedAt] = useState<string | null>(null);
   const [dailyArticle, setDailyArticle] = useState<RawNewsItem | null>(null);
   const [dailyImgError, setDailyImgError] = useState(false);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [savedWordCount, setSavedWordCount] = useState<number>(0);
+  const [dueWordCount, setDueWordCount] = useState<number>(0);
   const [level, setLevel] = useState<CefrLevel>('A2');
 
   const [dailyProgress, setDailyProgress] = useState<DailyProgress>({
@@ -111,31 +128,42 @@ export default function HomePage() {
 
   useEffect(() => {
     const syncLocalStats = () => {
-      setSavedWordCount(getSavedWords().length);
+      const words = getSavedWords();
+      setSavedWordCount(words.length);
+      setDueWordCount(getDueWords(words).length);
       setDailyProgress(getDailyProgress());
       setStreak(getStreakData());
       setLevel(getPreferredLevel());
+      setBookmarks(getBookmarkedArticles());
     };
 
     syncLocalStats();
     window.addEventListener(VOCAB_UPDATED_EVENT, syncLocalStats);
     window.addEventListener(ROUTINE_UPDATED_EVENT, syncLocalStats);
     window.addEventListener(LEVEL_UPDATED_EVENT, syncLocalStats);
+    window.addEventListener(BOOKMARKS_UPDATED_EVENT, syncLocalStats);
     window.addEventListener('storage', syncLocalStats);
     return () => {
       window.removeEventListener(VOCAB_UPDATED_EVENT, syncLocalStats);
       window.removeEventListener(ROUTINE_UPDATED_EVENT, syncLocalStats);
       window.removeEventListener(LEVEL_UPDATED_EVENT, syncLocalStats);
+      window.removeEventListener(BOOKMARKS_UPDATED_EVENT, syncLocalStats);
       window.removeEventListener('storage', syncLocalStats);
     };
   }, []);
 
   const loadNews = useCallback(
-    async (category: Exclude<NewsCategory, 'custom'>) => {
+    async (
+      category: Exclude<NewsCategory, 'custom'>,
+      forceRefresh = false
+    ) => {
       setLoading(true);
       setError(null);
       try {
-        const res = await fetch(`/api/news?category=${category}`);
+        const query = forceRefresh
+          ? `/api/news?category=${category}&refresh=1`
+          : `/api/news?category=${category}`;
+        const res = await fetch(query);
         const data = await res.json();
         if (!res.ok) {
           throw new Error(data?.error || 'Haberler alınamadı.');
@@ -143,6 +171,12 @@ export default function HomePage() {
         const items = (data.items || []) as RawNewsItem[];
         setNews(items);
         saveRawNewsItems(items);
+        if (typeof data.refreshIntervalMinutes === 'number') {
+          setRefreshIntervalMinutes(data.refreshIntervalMinutes);
+        }
+        if (typeof data.updatedAt === 'string') {
+          setLastUpdatedAt(data.updatedAt);
+        }
 
         if (category === 'general' && items.length > 0) {
           const picked = selectDailyRecommendedArticle(
@@ -166,7 +200,14 @@ export default function HomePage() {
   );
 
   useEffect(() => {
-    loadNews(selectedCategory);
+    setSelectedSource('ALL');
+    if (selectedCategory === 'bookmarks') {
+      setBookmarks(getBookmarkedArticles());
+      setLoading(false);
+      setError(null);
+      return;
+    }
+    loadNews(selectedCategory, false);
   }, [selectedCategory, loadNews]);
 
   const completedStepsCount = useMemo(() => {
@@ -175,10 +216,47 @@ export default function HomePage() {
 
   const progressPercent = Math.round((completedStepsCount / 4) * 100);
 
+  const activeItems = useMemo(
+    () => (selectedCategory === 'bookmarks' ? bookmarks : news),
+    [selectedCategory, bookmarks, news]
+  );
+
+  const sourceCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const item of activeItems) {
+      map.set(item.source, (map.get(item.source) || 0) + 1);
+    }
+    return Array.from(map.entries()).sort((a, b) => b[1] - a[1]);
+  }, [activeItems]);
+
   const feedItems = useMemo(() => {
-    if (!dailyArticle) return news;
-    return news.filter((item) => item.id !== dailyArticle.id);
-  }, [news, dailyArticle]);
+    const q = searchQuery.trim().toLowerCase();
+    let list = activeItems;
+
+    if (
+      selectedCategory === 'general' &&
+      selectedSource === 'ALL' &&
+      !q &&
+      dailyArticle
+    ) {
+      list = list.filter((item) => item.id !== dailyArticle.id);
+    }
+
+    if (selectedSource !== 'ALL') {
+      list = list.filter((item) => item.source === selectedSource);
+    }
+
+    if (q) {
+      list = list.filter(
+        (item) =>
+          item.title.toLowerCase().includes(q) ||
+          item.snippet.toLowerCase().includes(q) ||
+          item.source.toLowerCase().includes(q)
+      );
+    }
+
+    return list;
+  }, [activeItems, dailyArticle, selectedCategory, selectedSource, searchQuery]);
 
   return (
     <div className="space-y-7">
@@ -240,15 +318,15 @@ export default function HomePage() {
               </div>
             </Link>
           ) : (
-            <div className="h-full min-h-[280px] animate-pulse rounded-3xl bg-slate-200/70" />
+            <div className="h-full min-h-[280px] animate-pulse rounded-3xl bg-slate-200/70 dark:bg-slate-800/70" />
           )}
         </div>
 
         {/* Sağ 5 Kolon: Günlük 4 Adımlı Mini Rutin & Seri Kartı */}
-        <div className="flex flex-col justify-between rounded-3xl border border-slate-200/80 bg-white p-5 shadow-sm sm:p-6 lg:col-span-5">
+        <div className="flex flex-col justify-between rounded-3xl border border-slate-200/80 bg-white p-5 shadow-sm sm:p-6 lg:col-span-5 dark:border-slate-800 dark:bg-slate-900">
           <div>
             <div className="flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-3 py-1 text-xs font-bold text-blue-700">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-3 py-1 text-xs font-bold text-blue-700 dark:bg-blue-500/15 dark:text-blue-300">
                 <Sparkles className="h-3.5 w-3.5" />
                 Günlük {level} Rutini
               </span>
@@ -256,8 +334,8 @@ export default function HomePage() {
               <span
                 className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-extrabold ${
                   streak.completedToday
-                    ? 'bg-orange-100 text-orange-700'
-                    : 'bg-slate-100 text-slate-600'
+                    ? 'bg-orange-100 text-orange-700 dark:bg-orange-500/20 dark:text-orange-300'
+                    : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
                 }`}
               >
                 <Flame
@@ -273,7 +351,7 @@ export default function HomePage() {
 
             <div className="mt-4">
               <div className="mb-1.5 flex items-center justify-between text-xs font-bold">
-                <span className="text-slate-700">
+                <span className="text-slate-700 dark:text-slate-200">
                   {completedStepsCount === 4
                     ? 'Bugünkü hedef tamamlandı!'
                     : `Tamamlanan: ${completedStepsCount} / 4 Adım`}
@@ -281,14 +359,14 @@ export default function HomePage() {
                 <span
                   className={
                     completedStepsCount === 4
-                      ? 'text-emerald-600'
-                      : 'text-blue-600'
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : 'text-blue-600 dark:text-blue-400'
                   }
                 >
                   %{progressPercent}
                 </span>
               </div>
-              <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
+              <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
                 <div
                   className={`h-full rounded-full transition-all duration-500 ${
                     completedStepsCount === 4
@@ -309,14 +387,14 @@ export default function HomePage() {
                     key={step.key}
                     className={`flex items-center gap-2 rounded-2xl border px-3 py-2.5 text-xs font-bold transition-colors ${
                       done
-                        ? 'border-emerald-200 bg-emerald-50/80 text-emerald-800'
-                        : 'border-slate-200/70 bg-slate-50/70 text-slate-600'
+                        ? 'border-emerald-200 bg-emerald-50/80 text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-200'
+                        : 'border-slate-200/70 bg-slate-50/70 text-slate-600 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300'
                     }`}
                   >
                     {done ? (
-                      <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+                      <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
                     ) : (
-                      <Circle className="h-4 w-4 shrink-0 text-slate-300" />
+                      <Circle className="h-4 w-4 shrink-0 text-slate-300 dark:text-slate-600" />
                     )}
                     <StepIcon className="h-3.5 w-3.5 shrink-0 opacity-75" />
                     <span className="truncate">{step.label}</span>
@@ -326,77 +404,201 @@ export default function HomePage() {
             </div>
           </div>
 
-          <div className="mt-4 grid grid-cols-2 gap-2 border-t border-slate-100 pt-4">
+          <div className="mt-4 grid grid-cols-2 gap-2 border-t border-slate-100 pt-4 dark:border-slate-800">
             <Link
               href="/custom"
-              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-violet-50 px-3 py-2.5 text-xs font-bold text-violet-700 transition-colors hover:bg-violet-100"
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-violet-50 px-3 py-2.5 text-xs font-bold text-violet-700 transition-colors hover:bg-violet-100 dark:bg-violet-500/15 dark:text-violet-300 dark:hover:bg-violet-500/25"
             >
               <FilePlus2 className="h-4 w-4" />
               <span>Metin Ekle</span>
             </Link>
             <Link
               href="/vocabulary"
-              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-100 px-3 py-2.5 text-xs font-bold text-slate-700 transition-colors hover:bg-slate-200/80"
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-100 px-3 py-2.5 text-xs font-bold text-slate-700 transition-colors hover:bg-slate-200/80 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
             >
-              <BookMarked className="h-4 w-4 text-blue-600" />
-              <span>{savedWordCount} Kelime</span>
+              <BookMarked className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+              <span>
+                {dueWordCount > 0
+                  ? `${dueWordCount} SRS Tekrar`
+                  : `${savedWordCount} Kelime`}
+              </span>
             </Link>
           </div>
         </div>
       </section>
 
-      {/* Kategori Filtreleri & Keşfet Başlığı */}
-      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-        <div
-          role="tablist"
-          aria-label="Haber Kategorileri"
-          className="no-scrollbar flex flex-1 items-center gap-2 overflow-x-auto py-1"
-        >
-          {CATEGORIES.map((cat) => {
-            const Icon = cat.icon;
-            const active = selectedCategory === cat.id;
-            return (
-              <button
-                key={cat.id}
-                role="tab"
-                aria-selected={active}
-                type="button"
-                onClick={() => setSelectedCategory(cat.id)}
-                className={`inline-flex shrink-0 items-center gap-1.5 rounded-2xl border px-4 py-2 text-xs font-bold transition-all sm:text-sm ${
-                  active
-                    ? 'border-slate-900 bg-slate-900 text-white shadow-sm'
-                    : 'border-slate-200/80 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900'
+      {/* #7 Günlük 2 Dakikalık Sesli Haber Bülteni (Podcast Modu) */}
+      <DailyBriefingPlayer level={level} />
+
+      {/* Kategori Filtreleri, Sonra Oku Sekmesi & Arama */}
+      <div className="space-y-3">
+        <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+          <div
+            role="tablist"
+            aria-label="Haber Kategorileri"
+            className="no-scrollbar flex flex-1 items-center gap-2 overflow-x-auto py-1"
+          >
+            {CATEGORIES.map((cat) => {
+              const Icon = cat.icon;
+              const active = selectedCategory === cat.id;
+              return (
+                <button
+                  key={cat.id}
+                  role="tab"
+                  aria-selected={active}
+                  type="button"
+                  onClick={() => setSelectedCategory(cat.id)}
+                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-2xl border px-4 py-2 text-xs font-bold transition-all sm:text-sm ${
+                    active
+                      ? 'border-slate-900 bg-slate-900 text-white shadow-sm dark:border-blue-500 dark:bg-blue-600'
+                      : 'border-slate-200/80 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-slate-700 dark:hover:text-white'
+                  }`}
+                >
+                  <Icon className="h-4 w-4" />
+                  <span>{cat.label}</span>
+                </button>
+              );
+            })}
+
+            <button
+              role="tab"
+              aria-selected={selectedCategory === 'bookmarks'}
+              type="button"
+              onClick={() => setSelectedCategory('bookmarks')}
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-2xl border px-4 py-2 text-xs font-bold transition-all sm:text-sm ${
+                selectedCategory === 'bookmarks'
+                  ? 'border-amber-500 bg-amber-500 text-white shadow-sm'
+                  : 'border-slate-200/80 bg-white text-slate-600 hover:border-amber-300 hover:text-amber-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-amber-500/40 dark:hover:text-amber-300'
+              }`}
+            >
+              <Bookmark
+                className={`h-4 w-4 ${
+                  selectedCategory === 'bookmarks' ? 'fill-current' : ''
                 }`}
+              />
+              <span>Sonra Oku ({bookmarks.length})</span>
+            </button>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {/* Haber Arama Kutusu */}
+            <div className="relative flex-1 sm:w-56">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Haber veya konu ara..."
+                className="w-full rounded-2xl border border-slate-200/80 bg-white py-2 pl-9 pr-8 text-xs font-medium text-slate-800 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none sm:text-sm dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Aramayı temizle"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-0.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+
+            {selectedCategory !== 'bookmarks' && (
+              <button
+                type="button"
+                onClick={() => loadNews(selectedCategory, true)}
+                disabled={loading}
+                title="Haberleri Yenile"
+                className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-2xl border border-slate-200/80 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
               >
-                <Icon className="h-4 w-4" />
-                <span>{cat.label}</span>
+                <RefreshCw
+                  className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`}
+                />
+                <span className="hidden sm:inline">Yenile</span>
               </button>
-            );
-          })}
+            )}
+          </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => loadNews(selectedCategory)}
-          disabled={loading}
-          title="Haberleri Yenile"
-          className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-2xl border border-slate-200/80 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-50"
-        >
-          <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
-          <span>Yenile</span>
-        </button>
+        {/* Kaynak Filtre Çubuğu (Dünyanın En İyi 10 İngilizce Haber Kaynağı) */}
+        {!loading && !error && sourceCounts.length > 0 && (
+          <div className="space-y-2 rounded-2xl border border-slate-200/70 bg-white/85 p-3 shadow-sm dark:border-slate-800 dark:bg-slate-900/90">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-slate-700 dark:text-slate-200">
+                <Globe2 className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+                <span>
+                  {selectedCategory === 'bookmarks'
+                    ? `${bookmarks.length} kayıtlı haber`
+                    : `${sourceCounts.length} global kaynak aktif (${activeItems.length} haber)`}
+                </span>
+              </span>
+              {selectedCategory !== 'bookmarks' && (
+                <span className="inline-flex items-center gap-1 text-[11px] text-slate-500 dark:text-slate-400">
+                  <Clock className="h-3 w-3" />
+                  <span>
+                    Her {refreshIntervalMinutes} dk otomatik güncellenir
+                    {lastUpdatedAt
+                      ? ` • Son: ${formatRelativeDateTr(lastUpdatedAt)}`
+                      : ''}
+                  </span>
+                </span>
+              )}
+            </div>
+
+            <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5">
+              <button
+                type="button"
+                onClick={() => setSelectedSource('ALL')}
+                className={`shrink-0 rounded-xl px-3 py-1.5 text-xs font-bold transition-colors ${
+                  selectedSource === 'ALL'
+                    ? 'bg-blue-600 text-white shadow-sm'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200/80 hover:text-slate-900 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
+                }`}
+              >
+                Tüm Kaynaklar ({activeItems.length})
+              </button>
+
+              {sourceCounts.map(([sourceName, count]) => {
+                const active = selectedSource === sourceName;
+                return (
+                  <button
+                    key={sourceName}
+                    type="button"
+                    onClick={() => setSelectedSource(sourceName)}
+                    className={`shrink-0 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors ${
+                      active
+                        ? 'bg-slate-900 text-white shadow-sm dark:bg-blue-500'
+                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200/80 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
+                    }`}
+                  >
+                    {sourceName}{' '}
+                    <span
+                      className={
+                        active
+                          ? 'text-slate-300 dark:text-blue-100'
+                          : 'text-slate-400 dark:text-slate-500'
+                      }
+                    >
+                      ({count})
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Hata Durumu */}
-      {error && (
-        <div className="flex items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">
+      {error && selectedCategory !== 'bookmarks' && (
+        <div className="flex items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/50 dark:text-rose-200">
           <div className="flex items-center gap-2.5">
             <AlertCircle className="h-5 w-5 shrink-0" />
             <span>{error}</span>
           </div>
           <button
             type="button"
-            onClick={() => loadNews(selectedCategory)}
+            onClick={() => loadNews(selectedCategory, true)}
             className="shrink-0 rounded-xl bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-700"
           >
             Tekrar Dene
@@ -410,14 +612,30 @@ export default function HomePage() {
           {Array.from({ length: 6 }).map((_, idx) => (
             <div
               key={idx}
-              className="animate-pulse overflow-hidden rounded-3xl border border-slate-200/70 bg-white p-4"
+              className="animate-pulse overflow-hidden rounded-3xl border border-slate-200/70 bg-white p-4 dark:border-slate-800 dark:bg-slate-900"
             >
-              <div className="mb-3 h-40 w-full rounded-2xl bg-slate-200/70" />
-              <div className="mb-2 h-4 w-28 rounded bg-slate-200" />
-              <div className="mb-2 h-5 w-4/5 rounded bg-slate-200" />
-              <div className="h-4 w-2/3 rounded bg-slate-100" />
+              <div className="mb-3 h-40 w-full rounded-2xl bg-slate-200/70 dark:bg-slate-800" />
+              <div className="mb-2 h-4 w-28 rounded bg-slate-200 dark:bg-slate-800" />
+              <div className="mb-2 h-5 w-4/5 rounded bg-slate-200 dark:bg-slate-800" />
+              <div className="h-4 w-2/3 rounded bg-slate-100 dark:bg-slate-800/60" />
             </div>
           ))}
+        </div>
+      )}
+
+      {/* Boş Sonuç (Sonra Oku veya Arama) */}
+      {!loading && !error && feedItems.length === 0 && (
+        <div className="rounded-3xl border border-dashed border-slate-300 bg-white p-8 text-center dark:border-slate-700 dark:bg-slate-900">
+          <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+            {selectedCategory === 'bookmarks'
+              ? 'Henüz "Sonra Oku" listene eklediğin bir haber yok.'
+              : 'Arama kriterlerine uygun haber bulunamadı.'}
+          </p>
+          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+            {selectedCategory === 'bookmarks'
+              ? 'Beğendiğin haber kartlarının sağ üstündeki yer imi simgesine dokunarak listene ekleyebilirsin.'
+              : 'Farklı bir kelime deneyebilir veya kaynak filtresini temizleyebilirsin.'}
+          </p>
         </div>
       )}
 

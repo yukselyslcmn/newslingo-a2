@@ -17,9 +17,9 @@ const plusJakartaSans = Plus_Jakarta_Sans({
 });
 
 export const metadata: Metadata = {
-  title: 'NewsLingo — Haberlerle A2/B1 İngilizce Geliştir',
+  title: 'NewsLingo — Haberlerle A2/B1/B2 İngilizce Geliştir',
   description:
-    'Güncel İngilizce haberleri CEFR A2 ve B1 seviyesinde okuyun, doğal erkek İngilizce seslendirmeyle dinleyin, özet yazın ve konuşma pratiği yapın.',
+    'Dünyanın en iyi 10 İngilizce haber kaynağından güncel haberleri CEFR A2, B1 ve B2 seviyesinde okuyun, sesli dinleyin, quiz çözün, özet yazın ve AI telaffuz koçu ile konuşma pratiği yapın.',
   manifest: '/manifest.json',
   appleWebApp: {
     capable: true,
@@ -38,16 +38,23 @@ export const viewport: Viewport = {
   initialScale: 1,
 };
 
+const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem('newslingo_theme');if(t==='dark'||(!t&&window.matchMedia('(prefers-color-scheme: dark)').matches)){document.documentElement.classList.add('dark');}else{document.documentElement.classList.remove('dark');}}catch(e){}})();`;
+
 export default function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="tr" className={`${inter.variable} ${plusJakartaSans.variable}`}>
-      <body
-        className={`${inter.className} min-h-screen text-slate-900`}
-      >
+    <html
+      lang="tr"
+      suppressHydrationWarning
+      className={`${inter.variable} ${plusJakartaSans.variable}`}
+    >
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+      </head>
+      <body className={`${inter.className} min-h-screen`}>
         <ServiceWorkerRegister />
         <Navbar />
         <main className="mx-auto max-w-5xl px-4 pb-24 pt-6 sm:px-6 sm:pb-16 sm:pt-8">

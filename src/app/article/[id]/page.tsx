@@ -7,12 +7,12 @@ import {
   AlertCircle,
   AlertTriangle,
   ArrowLeft,
-  BookMarked,
   BookOpen,
   CheckCircle2,
   Circle,
   Clock,
   ExternalLink,
+  Headphones,
   Mic,
   PenLine,
   RefreshCw,
@@ -38,10 +38,15 @@ import {
   VOCAB_UPDATED_EVENT,
 } from '@/lib/storage';
 import InteractiveReader from '@/components/InteractiveReader';
+import ReadingQuiz from '@/components/ReadingQuiz';
+import ListeningCloze from '@/components/ListeningCloze';
 import WritingPractice from '@/components/WritingPractice';
+import NewsChatTutor from '@/components/NewsChatTutor';
 import SpeakingPractice from '@/components/SpeakingPractice';
 import WordModal from '@/components/WordModal';
 import { CATEGORY_META, formatRelativeDateTr } from '@/components/NewsCard';
+
+type StudioTab = 'read' | 'practice' | 'write' | 'speak';
 
 export default function ArticlePage() {
   const params = useParams<{ id: string }>();
@@ -49,6 +54,7 @@ export default function ArticlePage() {
 
   const [level, setLevel] = useState<CefrLevel>('A2');
   const [levelInitialized, setLevelInitialized] = useState(false);
+  const [activeTab, setActiveTab] = useState<StudioTab>('read');
   const [article, setArticle] = useState<SimplifiedArticle | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
@@ -150,6 +156,7 @@ export default function ArticlePage() {
             imageUrl: rawItem.imageUrl,
             category: rawItem.category,
             isCustom: rawItem.isCustom,
+            forceRefresh,
           }),
         });
 
@@ -195,61 +202,62 @@ export default function ArticlePage() {
     ? CATEGORY_META[article.category]
     : null;
 
-  const scrollToSection = (sectionId: string) => {
-    const el = document.getElementById(sectionId);
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
-  };
-
   return (
-    <div className="space-y-6">
-      {/* Üst Geri Dönüş, Seviye Geçişi (A2/B1) ve Kaynak Bilgisi */}
+    <div className="space-y-5 sm:space-y-6">
+      {/* Üst Geri Dönüş, Seviye Geçişi (A2/B1/B2) ve Kaynak Bilgisi */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Link
             href={article?.isCustom ? '/custom' : '/'}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-sm transition-colors hover:bg-slate-50 hover:text-slate-900 sm:text-sm"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-sm transition-colors hover:bg-slate-50 hover:text-slate-900 sm:px-3.5 sm:text-sm dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
           >
             <ArrowLeft className="h-4 w-4" />
-            <span>{article?.isCustom ? 'Metinlerime Dön' : 'Haberlere Dön'}</span>
+            <span>{article?.isCustom ? 'Metinlerime Dön' : 'Haberler'}</span>
           </Link>
 
-          {/* Haber İçi A2 ↔ B1 Anlık Seviye Geçişi */}
           <div
             role="group"
             aria-label="Haber Okuma Seviyesi"
-            className="inline-flex items-center rounded-xl border border-slate-200 bg-white p-0.5 text-xs font-extrabold shadow-sm"
+            className="inline-flex items-center rounded-xl border border-slate-200 bg-white p-0.5 text-xs font-extrabold shadow-sm dark:border-slate-800 dark:bg-slate-900"
           >
-            <button
-              type="button"
-              disabled={loading}
-              onClick={() => handleSwitchArticleLevel('A2')}
-              className={`rounded-lg px-2.5 py-1.5 transition-all disabled:opacity-50 ${
-                level === 'A2'
-                  ? 'bg-emerald-600 text-white shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              A2 Basit
-            </button>
-            <button
-              type="button"
-              disabled={loading}
-              onClick={() => handleSwitchArticleLevel('B1')}
-              className={`rounded-lg px-2.5 py-1.5 transition-all disabled:opacity-50 ${
-                level === 'B1'
-                  ? 'bg-indigo-600 text-white shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              B1 Orta
-            </button>
+            {(
+              [
+                {
+                  id: 'A2',
+                  label: 'A2 Basit',
+                  active: 'bg-emerald-600 text-white shadow-sm',
+                },
+                {
+                  id: 'B1',
+                  label: 'B1 Orta',
+                  active: 'bg-indigo-600 text-white shadow-sm',
+                },
+                {
+                  id: 'B2',
+                  label: 'B2 İleri',
+                  active: 'bg-violet-600 text-white shadow-sm',
+                },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                disabled={loading}
+                onClick={() => handleSwitchArticleLevel(opt.id)}
+                className={`rounded-lg px-2.5 py-1.5 transition-all disabled:opacity-50 ${
+                  level === opt.id
+                    ? opt.active
+                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
           </div>
         </div>
 
         {article && (
-          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
             {categoryInfo && (
               <span
                 className={`rounded-full border px-2.5 py-0.5 font-medium ${categoryInfo.badgeClass}`}
@@ -257,7 +265,7 @@ export default function ArticlePage() {
                 {categoryInfo.label}
               </span>
             )}
-            <span className="font-semibold text-slate-700">
+            <span className="font-semibold text-slate-700 dark:text-slate-200">
               {article.source}
             </span>
             <span>•</span>
@@ -265,127 +273,114 @@ export default function ArticlePage() {
               <Clock className="h-3.5 w-3.5" />
               {formatRelativeDateTr(article.publishedAt)}
             </span>
-            {article.originalUrl && (
-              <a
-                href={article.originalUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-200"
-              >
-                <span>Kaynak</span>
-                <ExternalLink className="h-3 w-3" />
-              </a>
-            )}
+            {article.originalUrl &&
+              /^https?:\/\//i.test(article.originalUrl) && (
+                <a
+                  href={article.originalUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                >
+                  <span>Kaynak</span>
+                  <ExternalLink className="h-3 w-3" />
+                </a>
+              )}
           </div>
         )}
       </div>
 
-      {/* 4 Adımlı Haber Çalışma İlerleme & Hızlı Geçiş Çubuğu */}
+      {/* 4 Sekmeli Mobil & PC Çalışma Stüdyosu Sekme Çubuğu */}
       {!loading && article && (
-        <nav
-          aria-label="Haber Çalışma Adımları"
-          className="grid grid-cols-2 gap-2 rounded-2xl border border-slate-200/80 bg-white p-2.5 shadow-sm sm:grid-cols-4"
+        <div
+          role="tablist"
+          aria-label="Haber Çalışma Stüdyosu"
+          className="grid grid-cols-2 gap-2 rounded-2xl border border-slate-200/80 bg-white p-2 shadow-sm sm:grid-cols-4 dark:border-slate-800 dark:bg-slate-900"
         >
-          <button
-            type="button"
-            onClick={() => scrollToSection('reading-section')}
-            className={`flex items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-semibold transition-colors ${
-              steps.read
-                ? 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
-                : 'bg-slate-50 text-slate-700 hover:bg-slate-100'
-            }`}
-          >
-            {steps.read ? (
-              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
-            ) : (
-              <Circle className="h-4 w-4 shrink-0 text-slate-300" />
-            )}
-            <BookOpen className="h-3.5 w-3.5 shrink-0 opacity-75" />
-            <span className="truncate">1. Oku & Dinle</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => scrollToSection('key-vocab-section')}
-            className={`flex items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-semibold transition-colors ${
-              steps.vocab
-                ? 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
-                : 'bg-slate-50 text-slate-700 hover:bg-slate-100'
-            }`}
-          >
-            {steps.vocab ? (
-              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
-            ) : (
-              <Circle className="h-4 w-4 shrink-0 text-slate-300" />
-            )}
-            <BookMarked className="h-3.5 w-3.5 shrink-0 opacity-75" />
-            <span className="truncate">2. Kelime Kaydet</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => scrollToSection('writing-practice')}
-            className={`flex items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-semibold transition-colors ${
-              steps.writing
-                ? 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
-                : 'bg-slate-50 text-slate-700 hover:bg-slate-100'
-            }`}
-          >
-            {steps.writing ? (
-              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
-            ) : (
-              <Circle className="h-4 w-4 shrink-0 text-slate-300" />
-            )}
-            <PenLine className="h-3.5 w-3.5 shrink-0 opacity-75" />
-            <span className="truncate">3. Özet Yaz</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => scrollToSection('speaking-practice')}
-            className={`flex items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-semibold transition-colors ${
-              steps.speaking
-                ? 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
-                : 'bg-slate-50 text-slate-700 hover:bg-slate-100'
-            }`}
-          >
-            {steps.speaking ? (
-              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
-            ) : (
-              <Circle className="h-4 w-4 shrink-0 text-slate-300" />
-            )}
-            <Mic className="h-3.5 w-3.5 shrink-0 opacity-75" />
-            <span className="truncate">4. Sesli Oku</span>
-          </button>
-        </nav>
+          {(
+            [
+              {
+                id: 'read',
+                label: '1. Oku & Gramer',
+                icon: BookOpen,
+                done: steps.read && steps.vocab,
+              },
+              {
+                id: 'practice',
+                label: '2. Quiz & Dinle',
+                icon: Headphones,
+                done: false,
+              },
+              {
+                id: 'write',
+                label: '3. Yaz & AI Sohbet',
+                icon: PenLine,
+                done: steps.writing,
+              },
+              {
+                id: 'speak',
+                label: '4. Konuş (Koç)',
+                icon: Mic,
+                done: steps.speaking,
+              },
+            ] as const
+          ).map((tab) => {
+            const Icon = tab.icon;
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                role="tab"
+                aria-selected={active}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl px-3 py-2.5 text-xs font-bold transition-all sm:text-sm ${
+                  active
+                    ? 'bg-blue-600 text-white shadow-sm'
+                    : 'bg-slate-50 text-slate-700 hover:bg-slate-100 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
+                }`}
+              >
+                {tab.done ? (
+                  <CheckCircle2
+                    className={`h-4 w-4 shrink-0 ${
+                      active ? 'text-emerald-200' : 'text-emerald-500'
+                    }`}
+                  />
+                ) : (
+                  <Icon className="h-4 w-4 shrink-0 opacity-85" />
+                )}
+                <span className="truncate">{tab.label}</span>
+              </button>
+            );
+          })}
+        </div>
       )}
 
-      {/* Gemini A2 / B1 Sadeleştirme Yükleniyor Durumu */}
+      {/* Gemini A2 / B1 / B2 Sadeleştirme Yükleniyor Durumu */}
       {loading && (
-        <div className="rounded-3xl border border-slate-200/80 bg-white p-8 text-center shadow-sm sm:p-12">
-          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-50 text-blue-600">
+        <div className="rounded-3xl border border-slate-200/80 bg-white p-8 text-center shadow-sm sm:p-12 dark:border-slate-800 dark:bg-slate-900">
+          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-50 text-blue-600 dark:bg-blue-500/15 dark:text-blue-400">
             <Sparkles className="h-7 w-7 animate-pulse" />
           </div>
-          <h2 className="text-lg font-bold text-slate-900 sm:text-xl">
-            İçerik CEFR {level} İngilizce Seviyesine Hazırlanıyor...
+          <h2 className="text-lg font-bold text-slate-900 sm:text-xl dark:text-white">
+            İçerik CEFR {level} Çalışma Stüdyosuna Hazırlanıyor...
           </h2>
-          <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-slate-500">
-            Yapay zeka metni {level} seviyesine uygun cümlelere dönüştürüyor,
-            paragraf çevirilerini, yazma ve konuşma alıştırmalarını çıkarıyor.
+          <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-slate-500 dark:text-slate-400">
+            Haber metni, Türkçe çeviriler, gramer kalıpları, 3 soruluk Quiz,
+            dinleme boşluk doldurma ve konuşma cümleleri üretiliyor.
           </p>
           <div className="mx-auto mt-6 max-w-lg space-y-2.5">
-            <div className="h-3.5 w-full animate-pulse rounded-full bg-slate-100" />
-            <div className="h-3.5 w-5/6 animate-pulse rounded-full bg-slate-100" />
-            <div className="h-3.5 w-4/6 animate-pulse rounded-full bg-slate-100" />
+            <div className="h-3.5 w-full animate-pulse rounded-full bg-slate-100 dark:bg-slate-800" />
+            <div className="h-3.5 w-5/6 animate-pulse rounded-full bg-slate-100 dark:bg-slate-800" />
+            <div className="h-3.5 w-4/6 animate-pulse rounded-full bg-slate-100 dark:bg-slate-800" />
           </div>
         </div>
       )}
 
       {/* Hata Durumu */}
       {!loading && error && (
-        <div className="rounded-3xl border border-rose-200 bg-rose-50 p-6 text-rose-800">
+        <div className="rounded-3xl border border-rose-200 bg-rose-50 p-6 text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-200">
           <div className="flex items-start gap-3">
-            <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-rose-600" />
+            <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-rose-600 dark:text-rose-400" />
             <div className="space-y-3">
               <h2 className="font-bold">İçerik Hazırlanamadı</h2>
               <p className="text-sm leading-relaxed">{error}</p>
@@ -400,7 +395,7 @@ export default function ArticlePage() {
                 </button>
                 <Link
                   href="/"
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300 bg-white px-4 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300 bg-white px-4 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 dark:border-rose-700 dark:bg-slate-900 dark:text-rose-300"
                 >
                   Ana Sayfaya Dön
                 </Link>
@@ -412,7 +407,7 @@ export default function ArticlePage() {
 
       {/* Demo / API Anahtarı Bilgilendirme Çubuğu */}
       {!loading && article?.isDemoFallback && (
-        <div className="flex flex-col justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900 sm:flex-row sm:items-center sm:text-sm">
+        <div className="flex flex-col justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900 sm:flex-row sm:items-center sm:text-sm dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200">
           <div className="flex items-start gap-2.5">
             <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
             <span>{article.fallbackNotice}</span>
@@ -428,26 +423,82 @@ export default function ArticlePage() {
         </div>
       )}
 
-      {/* Adım 1 & 2: Etkileşimli Okuyucu + Tıkla-Çevir + Önemli Kelimeler */}
+      {/* Sekme İçerikleri */}
       {!loading && article && (
         <>
-          <InteractiveReader
-            article={article}
-            onSelectWord={(word, contextSentence) => {
-              markRoutineStepCompleted('read', article.id);
-              setSelectedWord({ word, contextSentence });
-            }}
-          />
+          {activeTab === 'read' && (
+            <InteractiveReader
+              article={article}
+              onSelectWord={(word, contextSentence) => {
+                markRoutineStepCompleted('read', article.id);
+                setSelectedWord({ word, contextSentence });
+              }}
+            />
+          )}
 
-          {/* Adım 3: Yazma Pratiği */}
-          <WritingPractice article={article} onStepCompleted={syncSteps} />
+          {activeTab === 'practice' && (
+            <div className="space-y-6">
+              <ReadingQuiz article={article} />
+              <ListeningCloze article={article} />
+            </div>
+          )}
 
-          {/* Adım 4: Konuşma Pratiği (Shadowing) */}
-          <SpeakingPractice article={article} onStepCompleted={syncSteps} />
+          {activeTab === 'write' && (
+            <div className="space-y-6">
+              <WritingPractice article={article} onStepCompleted={syncSteps} />
+              <NewsChatTutor article={article} />
+            </div>
+          )}
+
+          {activeTab === 'speak' && (
+            <SpeakingPractice article={article} onStepCompleted={syncSteps} />
+          )}
+
+          {/* Alt Sekme Geçiş Kısayolu (Mobil & PC Akışı) */}
+          <div className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white px-4 py-3 text-xs font-bold shadow-sm dark:border-slate-800 dark:bg-slate-900">
+            <div className="flex items-center gap-2 text-slate-500 dark:text-slate-400">
+              {steps.read && steps.vocab && steps.writing && steps.speaking ? (
+                <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+              ) : (
+                <Circle className="h-4 w-4 text-slate-300 dark:text-slate-600" />
+              )}
+              <span>
+                {activeTab === 'read'
+                  ? 'Okumayı bitirdin mi? Quiz & Dinleme adımına geç.'
+                  : activeTab === 'practice'
+                  ? 'Harika! Şimdi Yazma & AI Sohbet pratiğine geç.'
+                  : activeTab === 'write'
+                  ? 'Son adım: AI Telaffuz Koçu ile konuşma pratiği.'
+                  : 'Tebrikler! Tüm adımları dilediğin gibi tekrar edebilirsin.'}
+              </span>
+            </div>
+
+            {activeTab !== 'speak' && (
+              <button
+                type="button"
+                onClick={() => {
+                  const order: StudioTab[] = [
+                    'read',
+                    'practice',
+                    'write',
+                    'speak',
+                  ];
+                  const next = order[order.indexOf(activeTab) + 1];
+                  if (next) {
+                    setActiveTab(next);
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }
+                }}
+                className="shrink-0 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-blue-700"
+              >
+                Sonraki Adım →
+              </button>
+            )}
+          </div>
         </>
       )}
 
-      {/* Tıkla-Çevir Kelime Penceresi */}
+      {/* Tıkla-Çevir & Çoklu İfade Penceresi */}
       <WordModal
         isOpen={Boolean(selectedWord)}
         word={selectedWord?.word || ''}

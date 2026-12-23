@@ -1,11 +1,10 @@
 {
-  "name": "NewsLingo A2 — Haberlerle İngilizce",
-  "short_name": "NewsLingo A2",
-  "description": "Güncel İngilizce haberleri A2 seviyesinde okuyarak, dinleyerek ve kelime kaydederek İngilizcenizi geliştirin.",
+  "name": "NewsLingo — Haberlerle A2/B1/B2 İngilizce",
+  "short_name": "NewsLingo",
+  "description": "Dünyanın en iyi 10 İngilizce haber kaynağından haberleri A2, B1 ve B2 seviyesinde okuyarak, dinleyerek, yazarak ve AI koçla konuşarak İngilizcenizi geliştirin.",
   "start_url": "/",
   "display": "standalone",
-  "orientation": "portrait",
-  "background_color": "#f8fafc",
+  "background_color": "#f6f8fc",
   "theme_color": "#2563eb",
   "lang": "tr",
   "icons": [

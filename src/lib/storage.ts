@@ -1,12 +1,15 @@
 import {
   CefrLevel,
   DailyProgress,
+  DailyStatsEntry,
+  MistakeLogEntry,
   RawNewsItem,
   RoutineStepKey,
   RoutineStepsState,
   SavedWord,
   SavedWritingDraft,
   SimplifiedArticle,
+  SrsRating,
   StreakData,
   WritingFeedback,
 } from '@/types';
@@ -15,6 +18,11 @@ import { getSupabaseClient } from '@/lib/supabase';
 const SAVED_WORDS_KEY = 'newslingo_saved_words';
 const RAW_ARTICLES_KEY = 'newslingo_raw_articles';
 const CUSTOM_ARTICLES_KEY = 'newslingo_custom_articles';
+const BOOKMARKS_KEY = 'newslingo_bookmarked_articles';
+const READ_ARTICLES_KEY = 'newslingo_read_article_ids';
+const DAILY_STATS_KEY = 'newslingo_daily_stats';
+const MISTAKE_LOG_KEY = 'newslingo_mistake_log';
+const THEME_KEY = 'newslingo_theme';
 const ARTICLE_CACHE_PREFIX = 'article_';
 const DAILY_PROGRESS_KEY = 'newslingo_daily_progress';
 const STREAK_DATA_KEY = 'newslingo_streak_data';
@@ -26,7 +34,15 @@ export const VOCAB_UPDATED_EVENT = 'newslingo-vocab-updated';
 export const ROUTINE_UPDATED_EVENT = 'newslingo-routine-updated';
 export const LEVEL_UPDATED_EVENT = 'newslingo-level-updated';
 export const CUSTOM_ARTICLES_UPDATED_EVENT = 'newslingo-custom-updated';
+export const BOOKMARKS_UPDATED_EVENT = 'newslingo-bookmarks-updated';
+export const READ_HISTORY_UPDATED_EVENT = 'newslingo-read-history-updated';
+export const STATS_UPDATED_EVENT = 'newslingo-stats-updated';
+export const MISTAKES_UPDATED_EVENT = 'newslingo-mistakes-updated';
+export const THEME_UPDATED_EVENT = 'newslingo-theme-updated';
 export const SYNC_STATUS_EVENT = 'newslingo-sync-status';
+
+// SRS (Aralıklı Tekrar) gün aralıkları: Aşama 1→1g, 2→3g, 3→7g, 4→14g, 5→30g
+export const SRS_INTERVAL_DAYS = [0, 1, 3, 7, 14, 30] as const;
 
 function isBrowser(): boolean {
   return (
@@ -65,13 +81,53 @@ function getYesterdayDateKey(): string {
   return formatLocalDateKey(d);
 }
 
-/* ---------------- CEFR Seviye Seçimi (A2 / B1) ---------------- */
+/* ---------------- Tema Yönetimi (Aydınlık / Karanlık Mod) ---------------- */
+
+export type AppTheme = 'light' | 'dark';
+
+export function getPreferredTheme(): AppTheme {
+  if (!isBrowser()) return 'light';
+  try {
+    const stored = window.localStorage.getItem(THEME_KEY);
+    if (stored === 'dark' || stored === 'light') return stored;
+    return document.documentElement.classList.contains('dark')
+      ? 'dark'
+      : 'light';
+  } catch {
+    return 'light';
+  }
+}
+
+export function setPreferredTheme(theme: AppTheme): void {
+  if (!isBrowser()) return;
+  try {
+    window.localStorage.setItem(THEME_KEY, theme);
+    if (theme === 'dark') {
+      document.documentElement.classList.add('dark');
+    } else {
+      document.documentElement.classList.remove('dark');
+    }
+    dispatchBrowserEvent(THEME_UPDATED_EVENT, theme);
+  } catch {
+    // sessizce geç
+  }
+}
+
+export function togglePreferredTheme(): AppTheme {
+  const next: AppTheme = getPreferredTheme() === 'dark' ? 'light' : 'dark';
+  setPreferredTheme(next);
+  return next;
+}
+
+/* ---------------- CEFR Seviye Seçimi (A2 / B1 / B2) ---------------- */
 
 export function getPreferredLevel(): CefrLevel {
   if (!isBrowser()) return 'A2';
   try {
     const val = window.localStorage.getItem(CEFR_LEVEL_KEY);
-    return val === 'B1' ? 'B1' : 'A2';
+    if (val === 'B2') return 'B2';
+    if (val === 'B1') return 'B1';
+    return 'A2';
   } catch {
     return 'A2';
   }
@@ -87,7 +143,7 @@ export function setPreferredLevel(level: CefrLevel): void {
   }
 }
 
-/* ---------------- Raw News & Custom Articles Cache ---------------- */
+/* ---------------- Raw News, Bookmarks (Sonra Oku) & Read History (Okundu) ---------------- */
 
 export function saveRawNewsItems(items: RawNewsItem[]): void {
   if (!isBrowser() || items.length === 0) return;
@@ -103,8 +159,8 @@ export function saveRawNewsItems(items: RawNewsItem[]): void {
 
     const entries = Object.entries(map);
     const trimmed =
-      entries.length > 120
-        ? Object.fromEntries(entries.slice(entries.length - 120))
+      entries.length > 200
+        ? Object.fromEntries(entries.slice(entries.length - 200))
         : map;
 
     window.localStorage.setItem(RAW_ARTICLES_KEY, JSON.stringify(trimmed));
@@ -121,10 +177,80 @@ export function getRawNewsItemById(id: string): RawNewsItem | null {
       const map = JSON.parse(raw) as Record<string, RawNewsItem>;
       if (map[id]) return map[id];
     }
+    const bookmarkHit = getBookmarkedArticles().find((b) => b.id === id);
+    if (bookmarkHit) return bookmarkHit;
     const customHit = getCustomArticles().find((c) => c.id === id);
     return customHit || null;
   } catch {
     return null;
+  }
+}
+
+export function getBookmarkedArticles(): RawNewsItem[] {
+  if (!isBrowser()) return [];
+  try {
+    const raw = window.localStorage.getItem(BOOKMARKS_KEY);
+    if (!raw) return [];
+    const list = JSON.parse(raw) as RawNewsItem[];
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+
+export function isArticleBookmarked(id: string): boolean {
+  if (!id) return false;
+  return getBookmarkedArticles().some((item) => item.id === id);
+}
+
+export function toggleBookmarkArticle(item: RawNewsItem): boolean {
+  if (!isBrowser() || !item?.id) return false;
+  const list = getBookmarkedArticles();
+  const exists = list.some((b) => b.id === item.id);
+  const updated = exists
+    ? list.filter((b) => b.id !== item.id)
+    : [item, ...list].slice(0, 80);
+
+  try {
+    window.localStorage.setItem(BOOKMARKS_KEY, JSON.stringify(updated));
+    if (!exists) {
+      saveRawNewsItems([item]);
+    }
+    dispatchBrowserEvent(BOOKMARKS_UPDATED_EVENT);
+  } catch {
+    // sessizce geç
+  }
+  return !exists;
+}
+
+export function getReadArticleIds(): string[] {
+  if (!isBrowser()) return [];
+  try {
+    const raw = window.localStorage.getItem(READ_ARTICLES_KEY);
+    if (!raw) return [];
+    const list = JSON.parse(raw) as string[];
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+
+export function isArticleRead(id: string): boolean {
+  if (!id) return false;
+  return getReadArticleIds().includes(id);
+}
+
+export function markArticleAsRead(id: string): void {
+  if (!isBrowser() || !id) return;
+  const list = getReadArticleIds();
+  if (list.includes(id)) return;
+  const updated = [id, ...list].slice(0, 300);
+  try {
+    window.localStorage.setItem(READ_ARTICLES_KEY, JSON.stringify(updated));
+    dispatchBrowserEvent(READ_HISTORY_UPDATED_EVENT);
+    recordArticleReadStat();
+  } catch {
+    // sessizce geç
   }
 }
 
@@ -164,12 +290,12 @@ export function removeCustomArticle(id: string): void {
   }
 }
 
-/* ---------------- Simplified Article Cache (A2: article_<id>, B1: article_<id>_B1) ---------------- */
+/* ---------------- Simplified Article Cache (A2, B1, B2) ---------------- */
 
 function getArticleCacheKey(id: string, level: CefrLevel = 'A2'): string {
-  return level === 'B1'
-    ? `${ARTICLE_CACHE_PREFIX}${id}_B1`
-    : `${ARTICLE_CACHE_PREFIX}${id}`;
+  if (level === 'B2') return `${ARTICLE_CACHE_PREFIX}${id}_B2`;
+  if (level === 'B1') return `${ARTICLE_CACHE_PREFIX}${id}_B1`;
+  return `${ARTICLE_CACHE_PREFIX}${id}`;
 }
 
 export function getCachedSimplifiedArticle(
@@ -184,6 +310,15 @@ export function getCachedSimplifiedArticle(
     if (parsed.isDemoFallback) {
       return null;
     }
+    // Quiz veya Gramer içermeyen eski önbellek kayıtlarını yenilemek için geçersiz say
+    if (
+      !Array.isArray(parsed.quiz) ||
+      parsed.quiz.length === 0 ||
+      !Array.isArray(parsed.grammarPoints) ||
+      parsed.grammarPoints.length === 0
+    ) {
+      return null;
+    }
     return { ...parsed, level: parsed.level || level };
   } catch {
     return null;
@@ -192,7 +327,8 @@ export function getCachedSimplifiedArticle(
 
 export function setCachedSimplifiedArticle(article: SimplifiedArticle): void {
   if (!isBrowser() || !article?.id || article.isDemoFallback) return;
-  const level: CefrLevel = article.level === 'B1' ? 'B1' : 'A2';
+  const level: CefrLevel =
+    article.level === 'B2' ? 'B2' : article.level === 'B1' ? 'B1' : 'A2';
   try {
     window.localStorage.setItem(
       getArticleCacheKey(article.id, level),
@@ -200,6 +336,189 @@ export function setCachedSimplifiedArticle(article: SimplifiedArticle): void {
     );
   } catch {
     // Kota dolarsa sessizce geç
+  }
+}
+
+/* ---------------- Günlük İstatistik & Haftalık İlerleme Kaydı ---------------- */
+
+function createEmptyDailyStats(date: string): DailyStatsEntry {
+  return {
+    date,
+    articlesRead: 0,
+    wordsSaved: 0,
+    flashcardsReviewed: 0,
+    quizScores: [],
+    writingScores: [],
+    speakingScores: [],
+  };
+}
+
+export function getAllDailyStats(): Record<string, DailyStatsEntry> {
+  if (!isBrowser()) return {};
+  try {
+    const raw = window.localStorage.getItem(DAILY_STATS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, DailyStatsEntry>;
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function updateTodayStats(
+  updater: (entry: DailyStatsEntry) => void
+): void {
+  if (!isBrowser()) return;
+  const today = getTodayDateKey();
+  const map = getAllDailyStats();
+  const entry = map[today]
+    ? {
+        ...createEmptyDailyStats(today),
+        ...map[today],
+        quizScores: [...(map[today].quizScores || [])],
+        writingScores: [...(map[today].writingScores || [])],
+        speakingScores: [...(map[today].speakingScores || [])],
+      }
+    : createEmptyDailyStats(today);
+
+  updater(entry);
+  map[today] = entry;
+
+  // Son 60 günü tut
+  const sortedKeys = Object.keys(map).sort().slice(-60);
+  const trimmed: Record<string, DailyStatsEntry> = {};
+  for (const k of sortedKeys) {
+    trimmed[k] = map[k];
+  }
+
+  try {
+    window.localStorage.setItem(DAILY_STATS_KEY, JSON.stringify(trimmed));
+    dispatchBrowserEvent(STATS_UPDATED_EVENT);
+  } catch {
+    // sessizce geç
+  }
+}
+
+export function recordArticleReadStat(): void {
+  updateTodayStats((e) => {
+    e.articlesRead += 1;
+  });
+}
+
+export function recordWordSavedStat(): void {
+  updateTodayStats((e) => {
+    e.wordsSaved += 1;
+  });
+}
+
+export function recordFlashcardReviewStat(): void {
+  updateTodayStats((e) => {
+    e.flashcardsReviewed += 1;
+  });
+}
+
+export function recordQuizScoreStat(score: number): void {
+  updateTodayStats((e) => {
+    e.quizScores.push(Math.min(100, Math.max(0, Math.round(score))));
+  });
+}
+
+export function recordWritingScoreStat(score: number): void {
+  updateTodayStats((e) => {
+    e.writingScores.push(Math.min(100, Math.max(0, Math.round(score))));
+  });
+}
+
+export function recordSpeakingScoreStat(score: number): void {
+  updateTodayStats((e) => {
+    e.speakingScores.push(Math.min(100, Math.max(0, Math.round(score))));
+  });
+}
+
+export function getRecentDailyStats(days = 7): DailyStatsEntry[] {
+  const map = getAllDailyStats();
+  const list: DailyStatsEntry[] = [];
+  for (let i = days - 1; i >= 0; i -= 1) {
+    const d = new Date();
+    d.setDate(d.getDate() - i);
+    const key = formatLocalDateKey(d);
+    list.push(map[key] || createEmptyDailyStats(key));
+  }
+  return list;
+}
+
+/* ---------------- #8 Kişisel Hata Defteri (Yazma & Telaffuz Hataları) ---------------- */
+
+export function getMistakeLogs(): MistakeLogEntry[] {
+  if (!isBrowser()) return [];
+  try {
+    const raw = window.localStorage.getItem(MISTAKE_LOG_KEY);
+    if (!raw) return [];
+    const list = JSON.parse(raw) as MistakeLogEntry[];
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+
+export function addMistakeLogs(
+  entries: Array<Omit<MistakeLogEntry, 'id' | 'createdAt'>>
+): void {
+  if (!isBrowser() || entries.length === 0) return;
+  const existing = getMistakeLogs();
+  const nowIso = new Date().toISOString();
+
+  const newEntries: MistakeLogEntry[] = entries
+    .filter((e) => e.original.trim() && e.reasonTr.trim())
+    .map((e, idx) => ({
+      ...e,
+      id: `err_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+      createdAt: nowIso,
+    }));
+
+  if (newEntries.length === 0) return;
+
+  // Aynı hata çiftinin üst üste kopyalanmasını önle
+  const deduped: MistakeLogEntry[] = [...newEntries];
+  for (const old of existing) {
+    const dup = newEntries.some(
+      (n) =>
+        n.type === old.type &&
+        n.original.toLowerCase() === old.original.toLowerCase() &&
+        n.correction.toLowerCase() === old.correction.toLowerCase()
+    );
+    if (!dup) deduped.push(old);
+  }
+
+  try {
+    window.localStorage.setItem(
+      MISTAKE_LOG_KEY,
+      JSON.stringify(deduped.slice(0, 120))
+    );
+    dispatchBrowserEvent(MISTAKES_UPDATED_EVENT);
+  } catch {
+    // sessizce geç
+  }
+}
+
+export function removeMistakeLog(id: string): void {
+  if (!isBrowser()) return;
+  const updated = getMistakeLogs().filter((m) => m.id !== id);
+  try {
+    window.localStorage.setItem(MISTAKE_LOG_KEY, JSON.stringify(updated));
+    dispatchBrowserEvent(MISTAKES_UPDATED_EVENT);
+  } catch {
+    // sessizce geç
+  }
+}
+
+export function clearMistakeLogs(): void {
+  if (!isBrowser()) return;
+  try {
+    window.localStorage.removeItem(MISTAKE_LOG_KEY);
+    dispatchBrowserEvent(MISTAKES_UPDATED_EVENT);
+  } catch {
+    // sessizce geç
   }
 }
 
@@ -326,9 +645,8 @@ export function markRoutineStepCompleted(
     // sessizce geç
   }
 
-  let updatedArticleSteps: RoutineStepsState | null = null;
   if (articleId) {
-    updatedArticleSteps = getArticleSteps(articleId);
+    const updatedArticleSteps = getArticleSteps(articleId);
     updatedArticleSteps[step] = true;
     try {
       window.localStorage.setItem(
@@ -337,6 +655,9 @@ export function markRoutineStepCompleted(
       );
     } catch {
       // sessizce geç
+    }
+    if (step === 'read') {
+      markArticleAsRead(articleId);
     }
   }
 
@@ -361,8 +682,6 @@ export function markRoutineStepCompleted(
   }
 
   notifyRoutineUpdated();
-
-  // Arka planda Supabase bulut senkronizasyonu (oturum açıksa)
   void pushStreakAndArticleToCloud(articleId);
 }
 
@@ -399,7 +718,7 @@ export function saveWritingDraft(draft: SavedWritingDraft): void {
   }
 }
 
-/* ---------------- Saved Vocabulary (Kelime Defteri) ---------------- */
+/* ---------------- Saved Vocabulary & SRS (Spaced Repetition) ---------------- */
 
 export function getSavedWords(): SavedWord[] {
   if (!isBrowser()) return [];
@@ -411,6 +730,91 @@ export function getSavedWords(): SavedWord[] {
   } catch {
     return [];
   }
+}
+
+export function isWordDueForReview(word: SavedWord, nowMs = Date.now()): boolean {
+  if (!word.nextReviewAt) {
+    return !word.mastered;
+  }
+  const dueMs = Date.parse(word.nextReviewAt);
+  if (Number.isNaN(dueMs)) return !word.mastered;
+  return dueMs <= nowMs;
+}
+
+export function getDueWords(words?: SavedWord[]): SavedWord[] {
+  const list = words || getSavedWords();
+  const nowMs = Date.now();
+  return list.filter((w) => isWordDueForReview(w, nowMs));
+}
+
+export function getNextReviewDaysForRating(
+  currentStage: number,
+  rating: SrsRating
+): { nextStage: number; intervalDays: number } {
+  const safeStage = Math.max(
+    0,
+    Math.min(SRS_INTERVAL_DAYS.length - 1, currentStage || 0)
+  );
+
+  if (rating === 'again') {
+    return { nextStage: 0, intervalDays: 0 };
+  }
+  if (rating === 'easy') {
+    const nextStage = Math.min(SRS_INTERVAL_DAYS.length - 1, safeStage + 2);
+    return { nextStage, intervalDays: SRS_INTERVAL_DAYS[nextStage] };
+  }
+  const nextStage = Math.min(SRS_INTERVAL_DAYS.length - 1, safeStage + 1);
+  return { nextStage, intervalDays: SRS_INTERVAL_DAYS[nextStage] };
+}
+
+export function formatNextReviewLabelTr(word: SavedWord): string {
+  if (isWordDueForReview(word)) {
+    return 'Bugün tekrar et';
+  }
+  if (!word.nextReviewAt) return 'Öğrenildi';
+  const diffMs = Date.parse(word.nextReviewAt) - Date.now();
+  const diffDays = Math.max(1, Math.ceil(diffMs / (24 * 60 * 60 * 1000)));
+  if (diffDays === 1) return 'Yarın';
+  return `${diffDays} gün sonra`;
+}
+
+export function reviewWordWithSrs(
+  id: string,
+  rating: SrsRating
+): SavedWord | null {
+  if (!isBrowser()) return null;
+  const list = getSavedWords();
+  let updatedWord: SavedWord | null = null;
+  const now = new Date();
+
+  const updated = list.map((item) => {
+    if (item.id !== id) return item;
+    const { nextStage, intervalDays } = getNextReviewDaysForRating(
+      item.srsStage ?? (item.mastered ? 2 : 0),
+      rating
+    );
+    const nextDate = new Date(
+      now.getTime() + intervalDays * 24 * 60 * 60 * 1000
+    );
+    updatedWord = {
+      ...item,
+      srsStage: nextStage,
+      mastered: nextStage >= 3,
+      lastReviewedAt: now.toISOString(),
+      nextReviewAt: nextDate.toISOString(),
+      reviewCount: (item.reviewCount || 0) + 1,
+    };
+    return updatedWord;
+  });
+
+  window.localStorage.setItem(SAVED_WORDS_KEY, JSON.stringify(updated));
+  recordFlashcardReviewStat();
+  notifyVocabUpdated();
+
+  if (updatedWord) {
+    void pushWordToCloud(updatedWord);
+  }
+  return updatedWord;
 }
 
 export function findSavedWord(word: string): SavedWord | undefined {
@@ -442,11 +846,13 @@ export function saveWordToNotebook(input: SaveWordInput): SavedWord {
     (w) => w.word.toLowerCase() === normalized
   );
 
+  const nowIso = new Date().toISOString();
+  const prev = existingIndex >= 0 ? list[existingIndex] : null;
+
   const entry: SavedWord = {
     id:
-      existingIndex >= 0
-        ? list[existingIndex].id
-        : `word_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      prev?.id ||
+      `word_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
     word: input.word.trim(),
     baseForm: input.baseForm?.trim(),
     partOfSpeech: input.partOfSpeech?.trim(),
@@ -455,8 +861,12 @@ export function saveWordToNotebook(input: SaveWordInput): SavedWord {
     contextSentence: input.contextSentence.trim(),
     articleTitle: input.articleTitle.trim(),
     articleId: input.articleId,
-    savedAt: new Date().toISOString(),
-    mastered: existingIndex >= 0 ? list[existingIndex].mastered : false,
+    savedAt: nowIso,
+    mastered: prev ? prev.mastered : false,
+    srsStage: prev?.srsStage ?? 0,
+    nextReviewAt: prev?.nextReviewAt ?? nowIso,
+    lastReviewedAt: prev?.lastReviewedAt,
+    reviewCount: prev?.reviewCount ?? 0,
   };
 
   let updated: SavedWord[];
@@ -469,6 +879,9 @@ export function saveWordToNotebook(input: SaveWordInput): SavedWord {
 
   if (isBrowser()) {
     window.localStorage.setItem(SAVED_WORDS_KEY, JSON.stringify(updated));
+    if (existingIndex < 0) {
+      recordWordSavedStat();
+    }
     notifyVocabUpdated();
     markRoutineStepCompleted('vocab', input.articleId);
     void pushWordToCloud(entry);
@@ -493,10 +906,22 @@ export function toggleWordMastered(id: string): SavedWord | null {
   if (!isBrowser()) return null;
   const list = getSavedWords();
   let toggled: SavedWord | null = null;
+  const now = new Date();
 
   const updated = list.map((item) => {
     if (item.id === id) {
-      toggled = { ...item, mastered: !item.mastered };
+      const nextMastered = !item.mastered;
+      const nextStage = nextMastered ? Math.max(item.srsStage || 0, 3) : 0;
+      const nextReview = nextMastered
+        ? new Date(now.getTime() + SRS_INTERVAL_DAYS[nextStage] * 86400_000)
+        : now;
+      toggled = {
+        ...item,
+        mastered: nextMastered,
+        srsStage: nextStage,
+        nextReviewAt: nextReview.toISOString(),
+        lastReviewedAt: now.toISOString(),
+      };
       return toggled;
     }
     return item;
@@ -515,28 +940,10 @@ export function setWordMastered(
   id: string,
   mastered: boolean
 ): SavedWord | null {
-  if (!isBrowser()) return null;
-  const list = getSavedWords();
-  let changed: SavedWord | null = null;
-
-  const updated = list.map((item) => {
-    if (item.id === id) {
-      changed = { ...item, mastered };
-      return changed;
-    }
-    return item;
-  });
-
-  window.localStorage.setItem(SAVED_WORDS_KEY, JSON.stringify(updated));
-  notifyVocabUpdated();
-
-  if (changed) {
-    void pushWordToCloud(changed);
-  }
-  return changed;
+  return reviewWordWithSrs(id, mastered ? 'good' : 'again');
 }
 
-/* ---------------- Faz 3: Supabase PC & Mobil Bulut Senkronizasyonu ---------------- */
+/* ---------------- Supabase PC & Mobil Bulut Senkronizasyonu ---------------- */
 
 async function getActiveUserId(): Promise<string | null> {
   const supabase = getSupabaseClient();
@@ -570,13 +977,17 @@ async function pushWordToCloud(word: SavedWord): Promise<void> {
         article_title: word.articleTitle || '',
         article_id: word.articleId || null,
         mastered: word.mastered,
+        srs_stage: word.srsStage ?? 0,
+        next_review_at: word.nextReviewAt || null,
+        last_reviewed_at: word.lastReviewedAt || null,
+        review_count: word.reviewCount ?? 0,
         saved_at: word.savedAt,
         updated_at: new Date().toISOString(),
       },
       { onConflict: 'user_id,word' }
     );
   } catch {
-    // Bulut senkronizasyonu başarısız olsa bile yerel kayıt korunur
+    // sessizce geç
   }
 }
 
@@ -654,6 +1065,10 @@ interface RemoteSavedWordRow {
   article_title: string;
   article_id: string | null;
   mastered: boolean;
+  srs_stage?: number | null;
+  next_review_at?: string | null;
+  last_reviewed_at?: string | null;
+  review_count?: number | null;
   saved_at: string;
 }
 
@@ -674,9 +1089,6 @@ interface RemoteDailyStreakRow {
   active_article_ids: string[] | null;
 }
 
-/**
- * Giriş yapan kullanıcının PC ve mobil verilerini çift yönlü birleştirir (bidirectional merge).
- */
 export async function syncAllWithSupabase(): Promise<{
   ok: boolean;
   error?: string;
@@ -689,7 +1101,7 @@ export async function syncAllWithSupabase(): Promise<{
   }
 
   try {
-    // 1. Kelime Defteri Senkronizasyonu (saved_words)
+    // 1. Kelime Defteri + SRS Senkronizasyonu (saved_words)
     const { data: remoteWords, error: wordsError } = await supabase
       .from('saved_words')
       .select('*')
@@ -717,6 +1129,10 @@ export async function syncAllWithSupabase(): Promise<{
         articleId: row.article_id || undefined,
         savedAt: row.saved_at || new Date().toISOString(),
         mastered: Boolean(row.mastered),
+        srsStage: row.srs_stage ?? (row.mastered ? 3 : 0),
+        nextReviewAt: row.next_review_at || undefined,
+        lastReviewedAt: row.last_reviewed_at || undefined,
+        reviewCount: row.review_count ?? 0,
       });
     }
 
@@ -728,10 +1144,21 @@ export async function syncAllWithSupabase(): Promise<{
         mergedMap.set(key, local);
         wordsToUpsert.push(local);
       } else {
+        const localReviews = local.reviewCount || 0;
+        const remoteReviews = remote.reviewCount || 0;
+        const preferred = localReviews > remoteReviews ? local : remote;
         const combinedMastered = local.mastered || remote.mastered;
-        if (combinedMastered !== remote.mastered) {
-          const merged = { ...remote, mastered: combinedMastered };
-          mergedMap.set(key, merged);
+        const merged: SavedWord = {
+          ...preferred,
+          mastered: combinedMastered,
+          srsStage: Math.max(local.srsStage || 0, remote.srsStage || 0),
+          reviewCount: Math.max(localReviews, remoteReviews),
+        };
+        mergedMap.set(key, merged);
+        if (
+          localReviews > remoteReviews ||
+          combinedMastered !== remote.mastered
+        ) {
           wordsToUpsert.push(merged);
         }
       }
@@ -751,6 +1178,10 @@ export async function syncAllWithSupabase(): Promise<{
           article_title: w.articleTitle || '',
           article_id: w.articleId || null,
           mastered: w.mastered,
+          srs_stage: w.srsStage ?? 0,
+          next_review_at: w.nextReviewAt || null,
+          last_reviewed_at: w.lastReviewedAt || null,
+          review_count: w.reviewCount ?? 0,
           saved_at: w.savedAt,
           updated_at: new Date().toISOString(),
         })),
@@ -879,6 +1310,10 @@ export async function syncAllWithSupabase(): Promise<{
         JSON.stringify(combinedSteps)
       );
 
+      if (combinedSteps.read) {
+        markArticleAsRead(row.article_id);
+      }
+
       if (row.writing_text && !getSavedWritingDraft(row.article_id)) {
         window.localStorage.setItem(
           `${WRITING_DRAFT_PREFIX}${row.article_id}`,
@@ -892,7 +1327,6 @@ export async function syncAllWithSupabase(): Promise<{
       }
     }
 
-    // Bugün aktif olan yerel haberleri buluta yükle
     for (const activeId of finalDaily.activeArticleIds) {
       const steps = getArticleSteps(activeId);
       const draft = getSavedWritingDraft(activeId);

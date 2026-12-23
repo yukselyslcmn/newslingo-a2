@@ -1,10 +1,17 @@
-import { SpeechEvaluationResult, WordComparisonItem } from '@/types';
+import {
+  SpeechEvaluationResult,
+  VoiceAccent,
+  VoiceGender,
+  WordComparisonItem,
+} from '@/types';
+import { integerToEnglishWords } from '@/lib/textUtils';
 
-export type VoiceAccent = 'us' | 'uk';
+export type { VoiceAccent, VoiceGender };
 
 export interface SpeakOptions {
   rate?: number;
   accent?: VoiceAccent;
+  gender?: VoiceGender;
   lang?: string;
   onLoading?: (loading: boolean) => void;
   onStart?: () => void;
@@ -13,6 +20,7 @@ export interface SpeakOptions {
 }
 
 const ACCENT_STORAGE_KEY = 'newslingo_voice_accent';
+const GENDER_STORAGE_KEY = 'newslingo_voice_gender';
 
 export function getPreferredAccent(): VoiceAccent {
   if (typeof window === 'undefined') return 'us';
@@ -34,22 +42,70 @@ export function setPreferredAccent(accent: VoiceAccent): void {
   }
 }
 
+export function getPreferredGender(): VoiceGender {
+  if (typeof window === 'undefined') return 'male';
+  try {
+    return window.localStorage.getItem(GENDER_STORAGE_KEY) === 'female'
+      ? 'female'
+      : 'male';
+  } catch {
+    return 'male';
+  }
+}
+
+export function setPreferredGender(gender: VoiceGender): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(GENDER_STORAGE_KEY, gender);
+  } catch {
+    // sessizce geç
+  }
+}
+
 export function isSpeechSynthesisSupported(): boolean {
   return typeof window !== 'undefined' && typeof Audio !== 'undefined';
 }
 
-/* ---------------- Neural Erkek İngilizce Ses Oynatıcı & Önbellek ---------------- */
+export function isMediaRecorderSupported(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    typeof navigator !== 'undefined' &&
+    Boolean(navigator.mediaDevices?.getUserMedia) &&
+    typeof MediaRecorder !== 'undefined'
+  );
+}
 
+/* ---------------- Neural İngilizce Ses Oynatıcı (Erkek/Kadın, US/UK) ---------------- */
+
+const MAX_CLIENT_AUDIO_CACHE = 60;
 const clientAudioUrlCache = new Map<string, Promise<string>>();
 let activeAudio: HTMLAudioElement | null = null;
 let activePlaybackToken = 0;
 
+function evictOldestClientAudioIfNeeded(): void {
+  if (clientAudioUrlCache.size < MAX_CLIENT_AUDIO_CACHE) return;
+  const oldestKey = clientAudioUrlCache.keys().next().value;
+  if (!oldestKey) return;
+  const oldestPromise = clientAudioUrlCache.get(oldestKey);
+  clientAudioUrlCache.delete(oldestKey);
+  oldestPromise
+    ?.then((blobUrl) => {
+      try {
+        URL.revokeObjectURL(blobUrl);
+      } catch {
+        // sessizce geç
+      }
+    })
+    .catch(() => {});
+}
+
 async function fetchNeuralAudioBlobUrl(
   text: string,
-  accent: VoiceAccent
+  accent: VoiceAccent,
+  gender: VoiceGender
 ): Promise<string> {
   const normalized = text.replace(/\s+/g, ' ').trim();
-  const cacheKey = `male:${accent}:${normalized}`;
+  const cacheKey = `${gender}:${accent}:${normalized}`;
   const existing = clientAudioUrlCache.get(cacheKey);
   if (existing) {
     return existing;
@@ -59,7 +115,7 @@ async function fetchNeuralAudioBlobUrl(
     const response = await fetch('/api/tts', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text: normalized, accent }),
+      body: JSON.stringify({ text: normalized, accent, gender }),
     });
 
     if (!response.ok) {
@@ -73,24 +129,24 @@ async function fetchNeuralAudioBlobUrl(
     throw err;
   });
 
+  evictOldestClientAudioIfNeeded();
   clientAudioUrlCache.set(cacheKey, promise);
   return promise;
 }
 
-/**
- * Bir sonraki paragrafı arka planda önceden hazırlayarak geçişlerde bekleme süresini sıfırlar.
- */
-export function prefetchSpeech(text?: string, accent?: VoiceAccent): void {
+export function prefetchSpeech(
+  text?: string,
+  accent?: VoiceAccent,
+  gender?: VoiceGender
+): void {
   if (typeof window === 'undefined' || !text || !text.trim()) return;
   const resolvedAccent = accent || getPreferredAccent();
-  fetchNeuralAudioBlobUrl(text, resolvedAccent).catch(() => {
+  const resolvedGender = gender || getPreferredGender();
+  fetchNeuralAudioBlobUrl(text, resolvedAccent, resolvedGender).catch(() => {
     // Ön yükleme hatalarını sessizce geç
   });
 }
 
-/**
- * Çalmakta olan sesin hızını (0.8x / 1.0x) kesintisiz olarak anında günceller.
- */
 export function setActiveSpeechRate(rate: number): void {
   if (activeAudio) {
     activeAudio.playbackRate = rate;
@@ -121,7 +177,7 @@ export function stopSpeaking(): void {
   }
 }
 
-function tryOfflineBrowserEnglishMaleVoice(
+function tryOfflineBrowserVoice(
   text: string,
   options: SpeakOptions,
   token: number
@@ -142,10 +198,14 @@ function tryOfflineBrowserEnglishMaleVoice(
     return false;
   }
 
-  const maleKeywords = ['andrew', 'guy', 'ryan', 'david', 'mark', 'daniel', 'george', 'male'];
+  const gender = options.gender || getPreferredGender();
+  const keywords =
+    gender === 'female'
+      ? ['ava', 'jenny', 'sonia', 'samantha', 'zira', 'hazel', 'female']
+      : ['andrew', 'guy', 'ryan', 'david', 'mark', 'daniel', 'george', 'male'];
   const preferred =
     englishVoices.find((v) =>
-      maleKeywords.some((k) => v.name.toLowerCase().includes(k))
+      keywords.some((k) => v.name.toLowerCase().includes(k))
     ) || englishVoices[0];
 
   const utterance = new SpeechSynthesisUtterance(text);
@@ -182,10 +242,11 @@ export function speakText(text: string, options: SpeakOptions = {}): void {
   stopSpeaking();
   const currentToken = activePlaybackToken;
   const resolvedAccent = options.accent || getPreferredAccent();
+  const resolvedGender = options.gender || getPreferredGender();
 
   options.onLoading?.(true);
 
-  fetchNeuralAudioBlobUrl(cleaned, resolvedAccent)
+  fetchNeuralAudioBlobUrl(cleaned, resolvedAccent, resolvedGender)
     .then(async (blobUrl) => {
       if (currentToken !== activePlaybackToken) {
         options.onLoading?.(false);
@@ -228,7 +289,7 @@ export function speakText(text: string, options: SpeakOptions = {}): void {
     })
     .catch(() => {
       if (currentToken !== activePlaybackToken) return;
-      const usedOfflineFallback = tryOfflineBrowserEnglishMaleVoice(
+      const usedOfflineFallback = tryOfflineBrowserVoice(
         cleaned,
         options,
         currentToken
@@ -306,7 +367,7 @@ export function startSpeechRecognition(callbacks: RecognitionCallbacks): {
   const Ctor = getSpeechRecognitionConstructor();
   if (!Ctor) {
     callbacks.onError(
-      'Tarayıcınız mikrofonla konuşma tanıma (SpeechRecognition) özelliğini desteklemiyor. Chrome veya Edge tarayıcısını kullanabilirsiniz.'
+      'Tarayıcınız hızlı konuşma tanıma (SpeechRecognition) özelliğini desteklemiyor. AI Telaffuz Koçu modunu kullanabilirsiniz.'
     );
     return { stop: () => {} };
   }
@@ -389,33 +450,17 @@ export function startSpeechRecognition(callbacks: RecognitionCallbacks): {
 
 /* ---------------- Kelime Eşleştirme & Shadowing Doğruluk Analizi ---------------- */
 
-const NUMBER_WORD_MAP: Record<string, string> = {
-  '0': 'zero',
-  '1': 'one',
-  '2': 'two',
-  '3': 'three',
-  '4': 'four',
-  '5': 'five',
-  '6': 'six',
-  '7': 'seven',
-  '8': 'eight',
-  '9': 'nine',
-  '10': 'ten',
-  '11': 'eleven',
-  '12': 'twelve',
-  '15': 'fifteen',
-  '20': 'twenty',
-  '30': 'thirty',
-  '50': 'fifty',
-  '100': 'hundred',
-};
-
 function normalizeToken(word: string): string {
   const cleaned = word
     .toLowerCase()
-    .replace(/^[^a-z0-9']+|[^a-z0-9']+$/g, '')
-    .replace(/'/g, '');
-  return NUMBER_WORD_MAP[cleaned] || cleaned;
+    .replace(/^[^a-z0-9'-]+|[^a-z0-9'-]+$/g, '')
+    .replace(/['-]/g, '');
+
+  if (/^\d{1,3}$/.test(cleaned)) {
+    const asWords = integerToEnglishWords(Number(cleaned));
+    if (asWords) return asWords.replace(/\s+/g, '');
+  }
+  return cleaned;
 }
 
 function levenshteinDistance(a: string, b: string): number {
@@ -470,7 +515,12 @@ export function evaluateSpokenSentence(
   const spokenNorm = spokenRawWords.map(normalizeToken).filter(Boolean);
 
   if (targetDisplayWords.length === 0) {
-    return { accuracy: 0, items: [], transcript: spokenTranscript };
+    return {
+      accuracy: 0,
+      items: [],
+      transcript: spokenTranscript,
+      engine: 'web-speech',
+    };
   }
 
   if (spokenNorm.length === 0) {
@@ -481,6 +531,7 @@ export function evaluateSpokenSentence(
         status: 'missing',
       })),
       transcript: spokenTranscript,
+      engine: 'web-speech',
     };
   }
 
@@ -557,6 +608,8 @@ export function evaluateSpokenSentence(
 
   return {
     accuracy: Math.min(100, Math.max(0, accuracy)),
+    overallScore: Math.min(100, Math.max(0, accuracy)),
+    engine: 'web-speech',
     items,
     transcript: spokenTranscript.trim(),
   };

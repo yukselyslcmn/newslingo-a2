@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { evaluateWritingWithGemini } from '@/lib/gemini';
+import {
+  evaluateWritingWithGemini,
+  normalizeCefrLevel,
+} from '@/lib/gemini';
 import { checkRateLimit } from '@/lib/rateLimit';
-import { CefrLevel } from '@/types';
 
 export const maxDuration = 30;
 
@@ -26,7 +28,7 @@ export async function POST(request: NextRequest) {
         : '';
     const userText =
       typeof body?.userText === 'string' ? body.userText.trim() : '';
-    const level: CefrLevel = body?.level === 'B1' ? 'B1' : 'A2';
+    const level = normalizeCefrLevel(body?.level);
 
     if (!userText || userText.length < 5) {
       return NextResponse.json(

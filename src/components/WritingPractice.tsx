@@ -15,8 +15,10 @@ import {
 } from 'lucide-react';
 import { SimplifiedArticle, WritingFeedback } from '@/types';
 import {
+  addMistakeLogs,
   getSavedWritingDraft,
   markRoutineStepCompleted,
+  recordWritingScoreStat,
   saveWritingDraft,
 } from '@/lib/storage';
 import { isSpeechSynthesisSupported, speakText } from '@/lib/speech';
@@ -111,6 +113,21 @@ export default function WritingPractice({
         updatedAt: new Date().toISOString(),
       });
 
+      if (!result.isDemoFallback) {
+        recordWritingScoreStat(result.score);
+        if (result.mistakes.length > 0) {
+          addMistakeLogs(
+            result.mistakes.map((m) => ({
+              type: 'writing',
+              original: m.original,
+              correction: m.fixed,
+              reasonTr: m.reasonTr,
+              articleTitle: article.a2Title,
+            }))
+          );
+        }
+      }
+
       markRoutineStepCompleted('writing', article.id);
       onStepCompleted?.();
     } catch (err) {
@@ -137,16 +154,16 @@ export default function WritingPractice({
   return (
     <section
       id="writing-practice"
-      className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-sm sm:p-7"
+      className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-sm sm:p-7 dark:border-slate-800 dark:bg-slate-900"
     >
       {/* Üst Başlık */}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <div className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-700">
+          <div className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300">
             <PenLine className="h-3.5 w-3.5" />
             <span>Adım 3 • Yazma Pratiği</span>
           </div>
-          <h2 className="mt-2 text-lg font-extrabold text-slate-900 sm:text-xl">
+          <h2 className="mt-2 text-lg font-extrabold text-slate-900 sm:text-xl dark:text-white">
             Haberi Kendi Cümlelerinle Özetle
           </h2>
         </div>
@@ -154,7 +171,7 @@ export default function WritingPractice({
         <button
           type="button"
           onClick={() => setShowArticlePeek((prev) => !prev)}
-          className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-100"
+          className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
         >
           <span>{showArticlePeek ? 'Metni Gizle' : 'Habere Göz At'}</span>
           {showArticlePeek ? (
@@ -178,12 +195,12 @@ export default function WritingPractice({
       )}
 
       {/* Yazma Sorusu (Prompt) */}
-      <div className="mt-4 rounded-2xl border border-indigo-100 bg-indigo-50/50 p-4">
-        <p className="text-sm font-bold text-slate-900 sm:text-base">
+      <div className="mt-4 rounded-2xl border border-indigo-100 bg-indigo-50/50 p-4 dark:border-indigo-900/50 dark:bg-indigo-950/40">
+        <p className="text-sm font-bold text-slate-900 sm:text-base dark:text-white">
           {article.writingPromptEn ||
             'What happened in this news story? Write 2-3 simple sentences in your own words.'}
         </p>
-        <p className="mt-1 text-xs text-slate-600 sm:text-sm">
+        <p className="mt-1 text-xs text-slate-600 sm:text-sm dark:text-slate-300">
           {article.writingPromptTr ||
             'Bu haberde ne oldu? Kendi cümlelerinle 2–3 basit İngilizce cümle yaz.'}
         </p>
@@ -219,7 +236,7 @@ export default function WritingPractice({
             value={userText}
             onChange={(e) => handleTextChange(e.target.value)}
             placeholder="Örn: In this news, scientists are planting strong corals in the ocean. This helps fish and sea animals..."
-            className="w-full rounded-2xl border border-slate-200 bg-slate-50/70 p-4 text-sm leading-relaxed text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-100 sm:text-base"
+            className="w-full rounded-2xl border border-slate-200 bg-slate-50/70 p-4 text-sm leading-relaxed text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-100 sm:text-base dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:focus:bg-slate-900 dark:focus:ring-blue-500/20"
           />
           <div className="mt-1.5 flex items-center justify-between text-xs text-slate-500">
             <span>Hedef: 2–4 basit İngilizce cümle</span>
@@ -328,8 +345,14 @@ export default function WritingPractice({
 
             <div className="rounded-2xl border border-indigo-200/80 bg-indigo-50/50 p-4">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-bold uppercase tracking-wider text-indigo-700">
-                  Doğal {article.level === 'B1' ? 'B1–B2' : 'A2–B1'} Alternatifi
+                <span className="text-xs font-bold uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
+                  Doğal{' '}
+                  {article.level === 'B2'
+                    ? 'B2–C1'
+                    : article.level === 'B1'
+                    ? 'B1–B2'
+                    : 'A2–B1'}{' '}
+                  Alternatifi
                 </span>
                 {ttsSupported && (
                   <button

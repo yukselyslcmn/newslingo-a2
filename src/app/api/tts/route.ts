@@ -3,11 +3,10 @@ import { GoogleGenAI } from '@google/genai';
 import { MsEdgeTTS, OUTPUT_FORMAT } from 'msedge-tts';
 import { getGeminiApiKey } from '@/lib/gemini';
 import { checkRateLimit } from '@/lib/rateLimit';
+import { VoiceAccent, VoiceGender } from '@/types';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 30;
-
-type VoiceAccent = 'us' | 'uk';
 
 interface CachedAudio {
   buffer: Buffer;
@@ -15,7 +14,7 @@ interface CachedAudio {
   voiceLabel: string;
 }
 
-const MAX_CACHE_ITEMS = 120;
+const MAX_CACHE_ITEMS = 160;
 const ttsMemoryCache = new Map<string, CachedAudio>();
 
 function getFromCache(key: string): CachedAudio | undefined {
@@ -37,15 +36,13 @@ function setInCache(key: string, value: CachedAudio): void {
   ttsMemoryCache.set(key, value);
 }
 
-/**
- * SSML XML özel karakterlerini güvenli şekilde kaçırır (örn. AT&T, S&P 500).
- */
 function sanitizeForSsml(raw: string): string {
   return raw
+    .replace(/[\u0000-\u001F\u007F]/g, ' ')
     .replace(/\s+/g, ' ')
     .replace(/&/g, ' and ')
     .replace(/[<>]/g, ' ')
-    .replace(/["]/g, '')
+    .replace(/["`]/g, '')
     .trim();
 }
 
@@ -77,21 +74,23 @@ function wrapPcm16AsWav(
   return Buffer.concat([header, pcmData]);
 }
 
-/**
- * Birincil Motor: Microsoft Edge Neural Erkek İngilizce Sesleri
- * - Kota sınırsız (Gemini 429 limitine takılmaz), doğal insan spiker kalitesinde erkek sesi
- * - US: en-US-AndrewNeural (yedek: en-US-GuyNeural)
- * - UK: en-GB-RyanNeural (yedek: en-US-AndrewNeural)
- */
-async function synthesizeWithEdgeMaleNeural(
-  text: string,
-  accent: VoiceAccent
-): Promise<CachedAudio> {
-  const voices =
-    accent === 'uk'
-      ? ['en-GB-RyanNeural', 'en-US-AndrewNeural', 'en-US-GuyNeural']
-      : ['en-US-AndrewNeural', 'en-US-GuyNeural', 'en-GB-RyanNeural'];
+function resolveEdgeVoices(accent: VoiceAccent, gender: VoiceGender): string[] {
+  if (gender === 'female') {
+    return accent === 'uk'
+      ? ['en-GB-SoniaNeural', 'en-GB-LibbyNeural', 'en-US-AvaNeural']
+      : ['en-US-AvaNeural', 'en-US-JennyNeural', 'en-GB-SoniaNeural'];
+  }
+  return accent === 'uk'
+    ? ['en-GB-RyanNeural', 'en-GB-ThomasNeural', 'en-US-AndrewNeural']
+    : ['en-US-AndrewNeural', 'en-US-GuyNeural', 'en-GB-RyanNeural'];
+}
 
+async function synthesizeWithEdgeNeural(
+  text: string,
+  accent: VoiceAccent,
+  gender: VoiceGender
+): Promise<CachedAudio> {
+  const voices = resolveEdgeVoices(accent, gender);
   const safeText = sanitizeForSsml(text);
   let lastError: unknown;
 
@@ -130,23 +129,22 @@ async function synthesizeWithEdgeMaleNeural(
   throw lastError || new Error('Edge Neural TTS ses üretemedi.');
 }
 
-/**
- * Yedek Motor 1: Gemini Native Erkek Ses (Charon)
- */
-async function synthesizeWithGeminiMaleTts(
+async function synthesizeWithGeminiTts(
   text: string,
+  gender: VoiceGender,
   apiKey: string
 ): Promise<CachedAudio> {
+  const voiceName = gender === 'female' ? 'Aoede' : 'Charon';
   const ai = new GoogleGenAI({ apiKey });
   const response = await ai.models.generateContent({
-    model: 'gemini-3.8-flash-lite-tts',
+    model: 'gemini-2.5-flash-preview-tts',
     contents: [{ parts: [{ text }] }],
     config: {
       responseModalities: ['AUDIO'],
       speechConfig: {
         voiceConfig: {
           prebuiltVoiceConfig: {
-            voiceName: 'Charon', // Erkek haber spikeri sesi
+            voiceName,
           },
         },
       },
@@ -164,7 +162,7 @@ async function synthesizeWithGeminiMaleTts(
     return {
       buffer: rawBuffer,
       contentType: 'audio/wav',
-      voiceLabel: 'gemini-Charon',
+      voiceLabel: `gemini-${voiceName}`,
     };
   }
 
@@ -173,13 +171,10 @@ async function synthesizeWithGeminiMaleTts(
   return {
     buffer: wrapPcm16AsWav(rawBuffer, sampleRate, 1),
     contentType: 'audio/wav',
-    voiceLabel: 'gemini-Charon',
+    voiceLabel: `gemini-${voiceName}`,
   };
 }
 
-/**
- * Son Çare Yedek Motor: Google Translate en-US/en-GB MP3
- */
 async function synthesizeWithGoogleFallback(
   text: string,
   accent: VoiceAccent
@@ -222,18 +217,18 @@ async function synthesizeWithGoogleFallback(
   };
 }
 
-async function generateMaleEnglishAudio(
+async function generateEnglishAudio(
   text: string,
-  accent: VoiceAccent
+  accent: VoiceAccent,
+  gender: VoiceGender
 ): Promise<CachedAudio> {
   const normalized = text.replace(/\s+/g, ' ').trim();
-  const cacheKey = `male:${accent}:${normalized}`;
+  const cacheKey = `${gender}:${accent}:${normalized}`;
   const cached = getFromCache(cacheKey);
   if (cached) return cached;
 
-  // 1. Öncelik: Microsoft Edge Neural Erkek İngilizce Sesi (en-US-AndrewNeural / en-GB-RyanNeural)
   try {
-    const edgeAudio = await synthesizeWithEdgeMaleNeural(normalized, accent);
+    const edgeAudio = await synthesizeWithEdgeNeural(normalized, accent, gender);
     setInCache(cacheKey, edgeAudio);
     return edgeAudio;
   } catch (err) {
@@ -243,11 +238,14 @@ async function generateMaleEnglishAudio(
     );
   }
 
-  // 2. Yedek: Gemini Erkek Ses (Charon)
   const apiKey = getGeminiApiKey();
   if (apiKey) {
     try {
-      const geminiAudio = await synthesizeWithGeminiMaleTts(normalized, apiKey);
+      const geminiAudio = await synthesizeWithGeminiTts(
+        normalized,
+        gender,
+        apiKey
+      );
       setInCache(cacheKey, geminiAudio);
       return geminiAudio;
     } catch (err) {
@@ -258,14 +256,13 @@ async function generateMaleEnglishAudio(
     }
   }
 
-  // 3. Son Çare: Google TTS
   const googleAudio = await synthesizeWithGoogleFallback(normalized, accent);
   setInCache(cacheKey, googleAudio);
   return googleAudio;
 }
 
 export async function POST(request: NextRequest) {
-  const rate = checkRateLimit(request, 'tts', 60, 60_000);
+  const rate = checkRateLimit(request, 'tts', 90, 60_000);
   if (!rate.allowed) {
     return NextResponse.json(
       {
@@ -279,6 +276,7 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const text = typeof body?.text === 'string' ? body.text.trim() : '';
     const accent: VoiceAccent = body?.accent === 'uk' ? 'uk' : 'us';
+    const gender: VoiceGender = body?.gender === 'female' ? 'female' : 'male';
 
     if (!text) {
       return NextResponse.json(
@@ -288,7 +286,7 @@ export async function POST(request: NextRequest) {
     }
 
     const clipped = text.slice(0, 1500);
-    const audio = await generateMaleEnglishAudio(clipped, accent);
+    const audio = await generateEnglishAudio(clipped, accent, gender);
 
     return new NextResponse(new Uint8Array(audio.buffer), {
       status: 200,
@@ -301,7 +299,7 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     console.error('[/api/tts] Hata:', error);
     return NextResponse.json(
-      { error: 'İngilizce erkek seslendirmesi oluşturulamadı.' },
+      { error: 'İngilizce seslendirme oluşturulamadı.' },
       { status: 500 }
     );
   }

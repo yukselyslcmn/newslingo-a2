@@ -1,15 +1,36 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
-  fetchNewsByCategory,
+  fetchNewsWithMeta,
   findNewsItemById,
   isValidCategory,
+  NEWS_REFRESH_INTERVAL_MINUTES,
+  NEWS_STALE_TTL_MINUTES,
+  TOP_ENGLISH_NEWS_SOURCES,
 } from '@/lib/rss';
+import { checkRateLimit } from '@/lib/rateLimit';
 import { NewsCategory } from '@/types';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: NextRequest) {
   const searchParams = request.nextUrl.searchParams;
+  const forceRefresh = searchParams.get('refresh') === '1';
+
+  const rate = checkRateLimit(
+    request,
+    forceRefresh ? 'news-refresh' : 'news',
+    forceRefresh ? 10 : 60,
+    60_000
+  );
+  if (!rate.allowed) {
+    return NextResponse.json(
+      {
+        error: `Çok fazla haber isteği gönderildi. Lütfen ${rate.retryAfterSec} saniye bekleyin.`,
+      },
+      { status: 429 }
+    );
+  }
+
   try {
     const idParam = searchParams.get('id');
 
@@ -29,18 +50,32 @@ export async function GET(request: NextRequest) {
       ? rawCategory
       : 'general';
 
-    const items = await fetchNewsByCategory(category, 15);
+    const rawLimit = Number(searchParams.get('limit') || 30);
+    const limit = Number.isFinite(rawLimit)
+      ? Math.min(40, Math.max(5, Math.floor(rawLimit)))
+      : 30;
+
+    const result = await fetchNewsWithMeta(category, limit, { forceRefresh });
+
+    const sMaxAge = NEWS_REFRESH_INTERVAL_MINUTES * 60;
+    const swrSeconds = NEWS_STALE_TTL_MINUTES * 60;
 
     return NextResponse.json(
       {
         category,
-        count: items.length,
-        items,
+        count: result.items.length,
+        updatedAt: result.updatedAt,
+        cached: result.cached,
+        refreshIntervalMinutes: result.refreshIntervalMinutes,
+        activeSources: result.activeSources,
+        allSources: TOP_ENGLISH_NEWS_SOURCES,
+        items: result.items,
       },
       {
         headers: {
-          'Cache-Control':
-            'public, s-maxage=1800, stale-while-revalidate=3600',
+          'Cache-Control': forceRefresh
+            ? 'no-store'
+            : `public, s-maxage=${sMaxAge}, stale-while-revalidate=${swrSeconds}`,
         },
       }
     );

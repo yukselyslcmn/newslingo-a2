@@ -6,9 +6,33 @@ interface FeedSource {
   url: string;
   source: string;
   category: NewsCategory;
+  isGoogleNews?: boolean;
 }
 
 type RssCategory = Exclude<NewsCategory, 'custom'>;
+
+/**
+ * Dünyanın önde gelen 10 İngilizce haber kaynağı
+ */
+export const TOP_ENGLISH_NEWS_SOURCES = [
+  'BBC News',
+  'The New York Times',
+  'CNN',
+  'Reuters',
+  'Associated Press (AP)',
+  'Al Jazeera English',
+  'The Guardian',
+  'NPR News',
+  'CBS News',
+  'Sky News',
+] as const;
+
+export const NEWS_REFRESH_INTERVAL_MINUTES = 20;
+export const NEWS_STALE_TTL_MINUTES = 40;
+const CACHE_TTL_MS = NEWS_REFRESH_INTERVAL_MINUTES * 60 * 1000; // 20 dakika taze önbellek
+const STALE_TTL_MS = NEWS_STALE_TTL_MINUTES * 60 * 1000; // 40 dakikaya kadar arka planda tazeleme (SWR)
+const MANUAL_REFRESH_COOLDOWN_MS = 60 * 1000; // Manuel yenileme için 60 sn koruma
+const MAX_ITEM_CACHE_SIZE = 600;
 
 export const RSS_FEEDS: Record<RssCategory, FeedSource[]> = {
   general: [
@@ -18,8 +42,31 @@ export const RSS_FEEDS: Record<RssCategory, FeedSource[]> = {
       category: 'general',
     },
     {
-      url: 'https://feeds.npr.org/1001/rss.xml',
-      source: 'NPR News',
+      url: 'https://rss.nytimes.com/services/xml/rss/nyt/World.xml',
+      source: 'The New York Times',
+      category: 'general',
+    },
+    {
+      url: 'https://news.google.com/rss/search?q=site:cnn.com+when:2d&hl=en-US&gl=US&ceid=US:en',
+      source: 'CNN',
+      category: 'general',
+      isGoogleNews: true,
+    },
+    {
+      url: 'https://news.google.com/rss/search?q=site:reuters.com+when:2d&hl=en-US&gl=US&ceid=US:en',
+      source: 'Reuters',
+      category: 'general',
+      isGoogleNews: true,
+    },
+    {
+      url: 'https://news.google.com/rss/search?q=site:apnews.com+when:2d&hl=en-US&gl=US&ceid=US:en',
+      source: 'Associated Press (AP)',
+      category: 'general',
+      isGoogleNews: true,
+    },
+    {
+      url: 'https://www.aljazeera.com/xml/rss/all.xml',
+      source: 'Al Jazeera English',
       category: 'general',
     },
     {
@@ -27,12 +74,50 @@ export const RSS_FEEDS: Record<RssCategory, FeedSource[]> = {
       source: 'The Guardian',
       category: 'general',
     },
+    {
+      url: 'https://feeds.npr.org/1001/rss.xml',
+      source: 'NPR News',
+      category: 'general',
+    },
+    {
+      url: 'https://www.cbsnews.com/latest/rss/world',
+      source: 'CBS News',
+      category: 'general',
+    },
+    {
+      url: 'https://feeds.skynews.com/feeds/rss/world.xml',
+      source: 'Sky News',
+      category: 'general',
+    },
   ],
   technology: [
     {
       url: 'https://feeds.bbci.co.uk/news/technology/rss.xml',
-      source: 'BBC Tech',
+      source: 'BBC News',
       category: 'technology',
+    },
+    {
+      url: 'https://rss.nytimes.com/services/xml/rss/nyt/Technology.xml',
+      source: 'The New York Times',
+      category: 'technology',
+    },
+    {
+      url: 'https://news.google.com/rss/search?q=site:cnn.com/tech+OR+(site:cnn.com+technology)+when:7d&hl=en-US&gl=US&ceid=US:en',
+      source: 'CNN',
+      category: 'technology',
+      isGoogleNews: true,
+    },
+    {
+      url: 'https://news.google.com/rss/search?q=site:reuters.com/technology+when:7d&hl=en-US&gl=US&ceid=US:en',
+      source: 'Reuters',
+      category: 'technology',
+      isGoogleNews: true,
+    },
+    {
+      url: 'https://news.google.com/rss/search?q=site:apnews.com/technology+OR+(site:apnews.com+technology)+when:7d&hl=en-US&gl=US&ceid=US:en',
+      source: 'Associated Press (AP)',
+      category: 'technology',
+      isGoogleNews: true,
     },
     {
       url: 'https://www.theguardian.com/uk/technology/rss',
@@ -41,15 +126,48 @@ export const RSS_FEEDS: Record<RssCategory, FeedSource[]> = {
     },
     {
       url: 'https://feeds.npr.org/1019/rss.xml',
-      source: 'NPR Tech',
+      source: 'NPR News',
+      category: 'technology',
+    },
+    {
+      url: 'https://www.cbsnews.com/latest/rss/technology',
+      source: 'CBS News',
+      category: 'technology',
+    },
+    {
+      url: 'https://feeds.skynews.com/feeds/rss/technology.xml',
+      source: 'Sky News',
       category: 'technology',
     },
   ],
   science: [
     {
       url: 'https://feeds.bbci.co.uk/news/science_and_environment/rss.xml',
-      source: 'BBC Science',
+      source: 'BBC News',
       category: 'science',
+    },
+    {
+      url: 'https://rss.nytimes.com/services/xml/rss/nyt/Science.xml',
+      source: 'The New York Times',
+      category: 'science',
+    },
+    {
+      url: 'https://news.google.com/rss/search?q=site:cnn.com/science+OR+(site:cnn.com+science+space+climate)+when:7d&hl=en-US&gl=US&ceid=US:en',
+      source: 'CNN',
+      category: 'science',
+      isGoogleNews: true,
+    },
+    {
+      url: 'https://news.google.com/rss/search?q=site:reuters.com/science+OR+(site:reuters.com+science+climate)+when:7d&hl=en-US&gl=US&ceid=US:en',
+      source: 'Reuters',
+      category: 'science',
+      isGoogleNews: true,
+    },
+    {
+      url: 'https://news.google.com/rss/search?q=site:apnews.com/science+OR+(site:apnews.com+science)+when:7d&hl=en-US&gl=US&ceid=US:en',
+      source: 'Associated Press (AP)',
+      category: 'science',
+      isGoogleNews: true,
     },
     {
       url: 'https://www.theguardian.com/science/rss',
@@ -58,15 +176,37 @@ export const RSS_FEEDS: Record<RssCategory, FeedSource[]> = {
     },
     {
       url: 'https://feeds.npr.org/1007/rss.xml',
-      source: 'NPR Science',
+      source: 'NPR News',
+      category: 'science',
+    },
+    {
+      url: 'https://www.cbsnews.com/latest/rss/science',
+      source: 'CBS News',
       category: 'science',
     },
   ],
   culture: [
     {
       url: 'https://feeds.bbci.co.uk/news/entertainment_and_arts/rss.xml',
-      source: 'BBC Culture',
+      source: 'BBC News',
       category: 'culture',
+    },
+    {
+      url: 'https://rss.nytimes.com/services/xml/rss/nyt/Arts.xml',
+      source: 'The New York Times',
+      category: 'culture',
+    },
+    {
+      url: 'https://news.google.com/rss/search?q=site:cnn.com/entertainment+OR+site:cnn.com/style+when:7d&hl=en-US&gl=US&ceid=US:en',
+      source: 'CNN',
+      category: 'culture',
+      isGoogleNews: true,
+    },
+    {
+      url: 'https://news.google.com/rss/search?q=site:apnews.com/entertainment+OR+(site:apnews.com+arts+culture)+when:7d&hl=en-US&gl=US&ceid=US:en',
+      source: 'Associated Press (AP)',
+      category: 'culture',
+      isGoogleNews: true,
     },
     {
       url: 'https://www.theguardian.com/uk/culture/rss',
@@ -75,20 +215,57 @@ export const RSS_FEEDS: Record<RssCategory, FeedSource[]> = {
     },
     {
       url: 'https://feeds.npr.org/1008/rss.xml',
-      source: 'NPR Culture',
+      source: 'NPR News',
+      category: 'culture',
+    },
+    {
+      url: 'https://www.cbsnews.com/latest/rss/entertainment',
+      source: 'CBS News',
+      category: 'culture',
+    },
+    {
+      url: 'https://feeds.skynews.com/feeds/rss/entertainment.xml',
+      source: 'Sky News',
       category: 'culture',
     },
   ],
   sports: [
     {
       url: 'https://feeds.bbci.co.uk/sport/rss.xml',
-      source: 'BBC Sport',
+      source: 'BBC News',
       category: 'sports',
     },
     {
       url: 'https://www.theguardian.com/uk/sport/rss',
       source: 'The Guardian',
       category: 'sports',
+    },
+    {
+      url: 'https://feeds.npr.org/1055/rss.xml',
+      source: 'NPR News',
+      category: 'sports',
+    },
+    {
+      url: 'https://www.cbssports.com/rss/headlines/',
+      source: 'CBS News',
+      category: 'sports',
+    },
+    {
+      url: 'https://www.skysports.com/rss/12040',
+      source: 'Sky News',
+      category: 'sports',
+    },
+    {
+      url: 'https://news.google.com/rss/search?q=site:aljazeera.com/sports+when:7d&hl=en-US&gl=US&ceid=US:en',
+      source: 'Al Jazeera English',
+      category: 'sports',
+      isGoogleNews: true,
+    },
+    {
+      url: 'https://news.google.com/rss/search?q=site:nytimes.com/athletic+when:7d&hl=en-US&gl=US&ceid=US:en',
+      source: 'The New York Times',
+      category: 'sports',
+      isGoogleNews: true,
     },
   ],
 };
@@ -103,9 +280,9 @@ type CustomFeedItem = Parser.Item & {
 };
 
 const parser: Parser<Record<string, unknown>, CustomFeedItem> = new Parser({
-  timeout: 8000,
+  timeout: 6500,
   headers: {
-    'User-Agent': 'Mozilla/5.0 (compatible; NewsLingoA2/1.0)',
+    'User-Agent': 'NewsLingoBot/2.0 (+https://newslingo.app)',
     Accept: 'application/rss+xml, application/xml, text/xml, */*',
   },
   customFields: {
@@ -118,15 +295,24 @@ const parser: Parser<Record<string, unknown>, CustomFeedItem> = new Parser({
   },
 });
 
-const CACHE_TTL_MS = 30 * 60 * 1000; // 30 dakika
-
 interface CacheEntry {
   items: RawNewsItem[];
   timestamp: number;
 }
 
-const categoryCache = new Map<NewsCategory, CacheEntry>();
+const categoryCache = new Map<RssCategory, CacheEntry>();
+const inFlightFetches = new Map<RssCategory, Promise<RawNewsItem[]>>();
 const itemByIdCache = new Map<string, RawNewsItem>();
+
+function rememberItemById(item: RawNewsItem): void {
+  if (itemByIdCache.has(item.id)) {
+    itemByIdCache.delete(item.id);
+  } else if (itemByIdCache.size >= MAX_ITEM_CACHE_SIZE) {
+    const oldestKey = itemByIdCache.keys().next().value;
+    if (oldestKey) itemByIdCache.delete(oldestKey);
+  }
+  itemByIdCache.set(item.id, item);
+}
 
 const HTML_ENTITIES: Record<string, string> = {
   '&amp;': '&',
@@ -153,26 +339,41 @@ export function cleanHtmlText(raw?: string): string {
     .replace(/<\/(p|div|li|br|h[1-6])>/gi, ' ')
     .replace(/<[^>]+>/g, ' ');
 
-  text = text.replace(
-    /&[a-zA-Z0-9#]+;/g,
-    (entity) => {
-      if (HTML_ENTITIES[entity]) return HTML_ENTITIES[entity];
-      const decMatch = entity.match(/^&#(\d+);$/);
-      if (decMatch) {
-        return String.fromCodePoint(Number(decMatch[1]));
-      }
-      const hexMatch = entity.match(/^&#x([0-9a-fA-F]+);$/);
-      if (hexMatch) {
-        return String.fromCodePoint(parseInt(hexMatch[1], 16));
-      }
-      return ' ';
+  text = text.replace(/&[a-zA-Z0-9#]+;/g, (entity) => {
+    if (HTML_ENTITIES[entity]) return HTML_ENTITIES[entity];
+    const decMatch = entity.match(/^&#(\d+);$/);
+    if (decMatch) {
+      return String.fromCodePoint(Number(decMatch[1]));
     }
-  );
+    const hexMatch = entity.match(/^&#x([0-9a-fA-F]+);$/);
+    if (hexMatch) {
+      return String.fromCodePoint(parseInt(hexMatch[1], 16));
+    }
+    return ' ';
+  });
 
   return text
     .replace(/Continue reading\.{0,3}/gi, '')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+function stripGoogleNewsSourceSuffix(title: string): string {
+  return title
+    .replace(
+      /\s[-–—|]\s*(CNN|Reuters|AP News|Associated Press|The New York Times|New York Times|The Athletic|Al Jazeera|Al Jazeera English|The Guardian|BBC News|BBC|NPR|CBS News|Sky News)\s*$/i,
+      ''
+    )
+    .trim();
+}
+
+function normalizeTitleForDedup(title: string): string {
+  return title
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 72);
 }
 
 export function generateArticleId(key: string): string {
@@ -225,10 +426,15 @@ function extractImageUrl(item: CustomFeedItem): string | undefined {
     return item.enclosure.url;
   }
 
-  // 4. HTML içerisindeki ilk img etiketi
-  const htmlCandidate = item.contentEncoded || item.content || item.description || '';
+  // 4. HTML içerisindeki ilk img etiketi (küçük izleme piksellerini hariç tut)
+  const htmlCandidate =
+    item.contentEncoded || item.content || item.description || '';
   const imgMatch = htmlCandidate.match(/<img[^>]+src=["']([^"']+)["']/i);
-  if (imgMatch?.[1] && /^https?:\/\//i.test(imgMatch[1])) {
+  if (
+    imgMatch?.[1] &&
+    /^https?:\/\//i.test(imgMatch[1]) &&
+    !/tracking|pixel|1x1/i.test(imgMatch[1])
+  ) {
     return imgMatch[1];
   }
 
@@ -253,7 +459,7 @@ const OFFLINE_FALLBACK_NEWS: RawNewsItem[] = [
     title: 'Lightweight smart glasses help travelers read street signs in real time',
     link: 'https://www.bbc.com/news/technology',
     pubDate: new Date().toISOString(),
-    source: 'BBC Tech',
+    source: 'BBC News',
     category: 'technology',
     snippet:
       'Technology researchers introduced lighter smart glasses that translate menus, train schedules, and street signs for tourists.',
@@ -277,7 +483,7 @@ const OFFLINE_FALLBACK_NEWS: RawNewsItem[] = [
     title: 'Evening library cafes bring young readers back to printed books',
     link: 'https://www.npr.org/sections/arts/',
     pubDate: new Date().toISOString(),
-    source: 'NPR Culture',
+    source: 'NPR News',
     category: 'culture',
     snippet:
       'Public libraries in several cities are staying open later with quiet tea corners and weekly language reading clubs.',
@@ -289,7 +495,7 @@ const OFFLINE_FALLBACK_NEWS: RawNewsItem[] = [
     title: 'Free weekend park runs inspire thousands of first-time runners',
     link: 'https://www.bbc.com/sport',
     pubDate: new Date().toISOString(),
-    source: 'BBC Sport',
+    source: 'BBC News',
     category: 'sports',
     snippet:
       'Community five-kilometer park walks and runs are attracting beginners of all ages every Saturday morning.',
@@ -308,105 +514,243 @@ export function isValidCategory(value?: string | null): value is RssCategory {
   );
 }
 
-export async function fetchNewsByCategory(
-  category: NewsCategory = 'general',
-  limit = 15
+/**
+ * Her kaynağın en güncel haberlerini dengeli biçimde harmanlar (round-robin)
+ * Böylece tek bir yüksek hacimli kaynak tüm akışı domine etmez, 10 kaynaktan da haber görünür.
+ */
+function mergeWithSourceDiversity(
+  itemsBySource: RawNewsItem[][],
+  maxItems: number
+): RawNewsItem[] {
+  const sortedBuckets = itemsBySource
+    .filter((bucket) => bucket.length > 0)
+    .map((bucket) =>
+      [...bucket].sort(
+        (a, b) => (Date.parse(b.pubDate) || 0) - (Date.parse(a.pubDate) || 0)
+      )
+    );
+
+  const merged: RawNewsItem[] = [];
+  const seenIds = new Set<string>();
+  const seenTitles = new Set<string>();
+
+  const maxDepth = Math.max(0, ...sortedBuckets.map((b) => b.length));
+
+  for (let round = 0; round < maxDepth && merged.length < maxItems; round += 1) {
+    const roundCandidates: RawNewsItem[] = [];
+    for (const bucket of sortedBuckets) {
+      const candidate = bucket[round];
+      if (candidate) {
+        roundCandidates.push(candidate);
+      }
+    }
+
+    roundCandidates.sort(
+      (a, b) => (Date.parse(b.pubDate) || 0) - (Date.parse(a.pubDate) || 0)
+    );
+
+    for (const item of roundCandidates) {
+      if (merged.length >= maxItems) break;
+      const titleKey = normalizeTitleForDedup(item.title);
+      if (seenIds.has(item.id) || (titleKey && seenTitles.has(titleKey))) {
+        continue;
+      }
+      seenIds.add(item.id);
+      if (titleKey) seenTitles.add(titleKey);
+      merged.push(item);
+    }
+  }
+
+  return merged;
+}
+
+async function fetchCategoryFromUpstream(
+  safeCategory: RssCategory
 ): Promise<RawNewsItem[]> {
-  const safeCategory: RssCategory =
-    category === 'custom' ? 'general' : category;
-  const now = Date.now();
-  const cached = categoryCache.get(safeCategory);
-  if (cached && now - cached.timestamp < CACHE_TTL_MS && cached.items.length > 0) {
-    return cached.items.slice(0, limit);
+  const existingPromise = inFlightFetches.get(safeCategory);
+  if (existingPromise) {
+    return existingPromise;
   }
 
   const feeds = RSS_FEEDS[safeCategory] || RSS_FEEDS.general;
 
-  const results = await Promise.allSettled(
-    feeds.map(async (feedSource) => {
-      const feed = await parser.parseURL(feedSource.url);
-      const parsedItems: RawNewsItem[] = [];
+  const task = (async () => {
+    try {
+      const results = await Promise.allSettled(
+        feeds.map(async (feedSource) => {
+          const feed = await parser.parseURL(feedSource.url);
+          const parsedItems: RawNewsItem[] = [];
 
-      for (const item of (feed.items || []).slice(0, 10)) {
-        const title = cleanHtmlText(item.title);
-        const link = (item.link || '').trim();
-        if (!title || !link) continue;
+          for (const item of (feed.items || []).slice(0, 8)) {
+            const rawTitle = cleanHtmlText(item.title);
+            const title = feedSource.isGoogleNews
+              ? stripGoogleNewsSourceSuffix(rawTitle)
+              : rawTitle;
+            const link = (item.link || '').trim();
 
-        const fullText = cleanHtmlText(
-          item.contentEncoded || item.content || item.contentSnippet || item.description || ''
-        );
-        const snippetBase = cleanHtmlText(
-          item.contentSnippet || item.description || fullText
-        );
+            if (!title || title.length < 15 || !link) continue;
 
-        const snippet =
-          snippetBase.length > 210
-            ? `${snippetBase.slice(0, 207).trimEnd()}...`
-            : snippetBase || title;
+            const fullText = cleanHtmlText(
+              item.contentEncoded ||
+                item.content ||
+                item.contentSnippet ||
+                item.description ||
+                ''
+            );
+            const snippetRaw = cleanHtmlText(
+              item.contentSnippet || item.description || fullText
+            );
 
-        const content = fullText ? fullText.slice(0, 2400) : snippet;
+            // Google News RSS özetleri genelde başlık + kaynak adını tekrarlar; tekrarı engelle
+            const isDuplicateOfTitle =
+              feedSource.isGoogleNews &&
+              normalizeTitleForDedup(
+                stripGoogleNewsSourceSuffix(snippetRaw)
+              ).startsWith(normalizeTitleForDedup(title).slice(0, 40));
 
-        const pubDate = item.isoDate || item.pubDate || new Date().toISOString();
-        const id = generateArticleId(link);
-        const imageUrl = extractImageUrl(item);
+            const snippet = isDuplicateOfTitle
+              ? ''
+              : snippetRaw.length > 210
+              ? `${snippetRaw.slice(0, 207).trimEnd()}...`
+              : snippetRaw;
 
-        const newsItem: RawNewsItem = {
-          id,
-          title,
-          link,
-          pubDate,
-          source: feedSource.source,
-          category: feedSource.category,
-          snippet,
-          content,
-          imageUrl,
-        };
+            const content =
+              !isDuplicateOfTitle && fullText
+                ? fullText.slice(0, 2400)
+                : snippet || title;
 
-        itemByIdCache.set(id, newsItem);
-        parsedItems.push(newsItem);
-      }
+            const pubDate =
+              item.isoDate || item.pubDate || new Date().toISOString();
+            const id = generateArticleId(link);
+            const imageUrl = extractImageUrl(item);
 
-      return parsedItems;
-    })
-  );
+            const newsItem: RawNewsItem = {
+              id,
+              title,
+              link,
+              pubDate,
+              source: feedSource.source,
+              category: feedSource.category,
+              snippet,
+              content,
+              imageUrl,
+            };
 
-  const merged: RawNewsItem[] = [];
-  const seenIds = new Set<string>();
+            rememberItemById(newsItem);
+            parsedItems.push(newsItem);
+          }
 
-  for (const res of results) {
-    if (res.status === 'fulfilled') {
-      for (const item of res.value) {
-        if (!seenIds.has(item.id)) {
-          seenIds.add(item.id);
-          merged.push(item);
+          return parsedItems;
+        })
+      );
+
+      const fulfilledBuckets: RawNewsItem[][] = [];
+      for (const res of results) {
+        if (res.status === 'fulfilled' && res.value.length > 0) {
+          fulfilledBuckets.push(res.value);
         }
       }
+
+      const merged = mergeWithSourceDiversity(fulfilledBuckets, 40);
+
+      if (merged.length > 0) {
+        categoryCache.set(safeCategory, {
+          items: merged,
+          timestamp: Date.now(),
+        });
+        return merged;
+      }
+
+      const previousCached = categoryCache.get(safeCategory);
+      if (previousCached && previousCached.items.length > 0) {
+        return previousCached.items;
+      }
+
+      const fallbacks = OFFLINE_FALLBACK_NEWS.filter(
+        (n) => n.category === safeCategory || safeCategory === 'general'
+      );
+      for (const item of fallbacks) {
+        rememberItemById(item);
+      }
+      return fallbacks;
+    } finally {
+      inFlightFetches.delete(safeCategory);
+    }
+  })();
+
+  inFlightFetches.set(safeCategory, task);
+  return task;
+}
+
+export interface FetchNewsResult {
+  items: RawNewsItem[];
+  updatedAt: string;
+  cached: boolean;
+  refreshIntervalMinutes: number;
+  activeSources: string[];
+}
+
+export async function fetchNewsWithMeta(
+  category: NewsCategory = 'general',
+  limit = 30,
+  options?: { forceRefresh?: boolean }
+): Promise<FetchNewsResult> {
+  const safeCategory: RssCategory =
+    category === 'custom' ? 'general' : category;
+  const now = Date.now();
+  const cached = categoryCache.get(safeCategory);
+  const forceRefresh = Boolean(options?.forceRefresh);
+
+  // 1. Taze önbellek (< 20 dk): doğrudan dön (manuel yenileme 60 sn bekleme süresindeyse de önbellekten dön)
+  if (cached && cached.items.length > 0) {
+    const ageMs = now - cached.timestamp;
+    const withinCooldown = ageMs < MANUAL_REFRESH_COOLDOWN_MS;
+
+    if ((!forceRefresh && ageMs < CACHE_TTL_MS) || (forceRefresh && withinCooldown)) {
+      const sliced = cached.items.slice(0, limit);
+      return {
+        items: sliced,
+        updatedAt: new Date(cached.timestamp).toISOString(),
+        cached: true,
+        refreshIntervalMinutes: NEWS_REFRESH_INTERVAL_MINUTES,
+        activeSources: Array.from(new Set(sliced.map((i) => i.source))),
+      };
+    }
+
+    // 2. SWR penceresi (20–40 dk): kullanıcıya anında dön, arka planda tazele
+    if (!forceRefresh && ageMs < STALE_TTL_MS) {
+      void fetchCategoryFromUpstream(safeCategory);
+      const sliced = cached.items.slice(0, limit);
+      return {
+        items: sliced,
+        updatedAt: new Date(cached.timestamp).toISOString(),
+        cached: true,
+        refreshIntervalMinutes: NEWS_REFRESH_INTERVAL_MINUTES,
+        activeSources: Array.from(new Set(sliced.map((i) => i.source))),
+      };
     }
   }
 
-  merged.sort((a, b) => {
-    const timeA = Date.parse(a.pubDate) || 0;
-    const timeB = Date.parse(b.pubDate) || 0;
-    return timeB - timeA;
-  });
+  // 3. Önbellek yok, 40 dk'dan eski veya manuel yenileme (cooldown geçmiş): canlı çek
+  const freshItems = await fetchCategoryFromUpstream(safeCategory);
+  const latestEntry = categoryCache.get(safeCategory);
+  const sliced = freshItems.slice(0, limit);
 
-  if (merged.length === 0) {
-    const fallbacks = OFFLINE_FALLBACK_NEWS.filter(
-      (n) => n.category === safeCategory || safeCategory === 'general'
-    );
-    for (const item of fallbacks) {
-      itemByIdCache.set(item.id, item);
-    }
-    return fallbacks.slice(0, limit);
-  }
+  return {
+    items: sliced,
+    updatedAt: new Date(latestEntry?.timestamp || Date.now()).toISOString(),
+    cached: false,
+    refreshIntervalMinutes: NEWS_REFRESH_INTERVAL_MINUTES,
+    activeSources: Array.from(new Set(sliced.map((i) => i.source))),
+  };
+}
 
-  const finalItems = merged.slice(0, limit);
-  categoryCache.set(safeCategory, {
-    items: finalItems,
-    timestamp: now,
-  });
-
-  return finalItems;
+export async function fetchNewsByCategory(
+  category: NewsCategory = 'general',
+  limit = 30
+): Promise<RawNewsItem[]> {
+  const result = await fetchNewsWithMeta(category, limit);
+  return result.items;
 }
 
 export async function findNewsItemById(id: string): Promise<RawNewsItem | null> {
@@ -414,13 +758,13 @@ export async function findNewsItemById(id: string): Promise<RawNewsItem | null> 
   if (existing) return existing;
 
   for (const fallback of OFFLINE_FALLBACK_NEWS) {
-    itemByIdCache.set(fallback.id, fallback);
+    rememberItemById(fallback);
   }
   if (itemByIdCache.has(id)) {
     return itemByIdCache.get(id) || null;
   }
 
-  const categories: NewsCategory[] = [
+  const categories: RssCategory[] = [
     'general',
     'technology',
     'science',
@@ -428,6 +772,6 @@ export async function findNewsItemById(id: string): Promise<RawNewsItem | null> 
     'sports',
   ];
 
-  await Promise.allSettled(categories.map((cat) => fetchNewsByCategory(cat, 15)));
+  await Promise.allSettled(categories.map((cat) => fetchNewsByCategory(cat, 30)));
   return itemByIdCache.get(id) || null;
 }

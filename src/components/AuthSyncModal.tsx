@@ -125,9 +125,9 @@ export default function AuthSyncModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md rounded-t-3xl border border-slate-200 bg-white p-5 shadow-2xl sm:rounded-3xl sm:p-6"
+        className="w-full max-w-md rounded-t-3xl border border-slate-200 bg-white p-5 shadow-2xl sm:rounded-3xl sm:p-6 dark:border-slate-800 dark:bg-slate-900"
       >
-        <div className="mx-auto mb-3 h-1.5 w-12 rounded-full bg-slate-200 sm:hidden" />
+        <div className="mx-auto mb-3 h-1.5 w-12 rounded-full bg-slate-200 sm:hidden dark:bg-slate-700" />
 
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2.5">
@@ -149,11 +149,11 @@ export default function AuthSyncModal({
             <div>
               <h3
                 id="auth-sync-title"
-                className="text-lg font-extrabold text-slate-900"
+                className="text-lg font-extrabold text-slate-900 dark:text-white"
               >
                 PC & Mobil Senkronizasyon
               </h3>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-slate-500 dark:text-slate-400">
                 Kelime defteri, günlük seri ve ilerleme yedekleme
               </p>
             </div>

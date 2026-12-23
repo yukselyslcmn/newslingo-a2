@@ -1,8 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { simplifyArticleWithGemini } from '@/lib/gemini';
-import { generateArticleId, isValidCategory } from '@/lib/rss';
+import {
+  normalizeCefrLevel,
+  simplifyArticleWithGemini,
+} from '@/lib/gemini';
+import {
+  findNewsItemById,
+  generateArticleId,
+  isValidCategory,
+} from '@/lib/rss';
 import { checkRateLimit } from '@/lib/rateLimit';
-import { CefrLevel, NewsCategory } from '@/types';
+import { tryAutoExtractFullArticleText } from '@/lib/articleExtractor';
+import { NewsCategory } from '@/types';
 
 export const maxDuration = 30;
 
@@ -19,9 +27,9 @@ export async function POST(request: NextRequest) {
 
   try {
     const body = await request.json();
-    const level: CefrLevel = body?.level === 'B1' ? 'B1' : 'A2';
+    const level = normalizeCefrLevel(body?.level);
     const title = typeof body?.title === 'string' ? body.title.trim() : '';
-    const contentOrSnippet =
+    const rawContentOrSnippet =
       typeof body?.contentOrSnippet === 'string'
         ? body.contentOrSnippet.trim()
         : '';
@@ -41,6 +49,7 @@ export async function POST(request: NextRequest) {
         ? body.category
         : undefined;
     const isCustom = Boolean(body?.isCustom) || category === 'custom';
+    const forceRefresh = Boolean(body?.forceRefresh);
 
     if (!title) {
       return NextResponse.json(
@@ -54,20 +63,45 @@ export async function POST(request: NextRequest) {
         ? body.id.trim()
         : generateArticleId(link || title);
 
+    const safeLink =
+      link && /^https?:\/\//i.test(link) ? link.slice(0, 2048) : undefined;
+
+    // Cache poisoning önlemi: yalnızca sunucunun kendi RSS listesinde doğrulanmış haberler ortak önbelleğe yazılabilir
+    const verifiedRssItem = !isCustom ? await findNewsItemById(id) : null;
+    const verifiedTitle = verifiedRssItem?.title || title;
+    const verifiedSource = verifiedRssItem?.source || source;
+    const verifiedLink = verifiedRssItem?.link || safeLink;
+
+    // RSS özeti kısaysa (< 550 karakter) arka planda tam haber metnini güvenli şekilde çekmeyi dene
+    let effectiveContent =
+      verifiedRssItem?.content || rawContentOrSnippet || verifiedTitle;
+    let fullTextExtracted = false;
+
+    if (!isCustom && verifiedLink && effectiveContent.length < 550) {
+      const extracted = await tryAutoExtractFullArticleText(verifiedLink);
+      if (extracted && extracted.length > effectiveContent.length + 100) {
+        effectiveContent = extracted;
+        fullTextExtracted = true;
+      }
+    }
+
     const simplified = await simplifyArticleWithGemini({
       id,
       level,
-      title: title.slice(0, 300),
-      contentOrSnippet: (contentOrSnippet || title).slice(0, 5000),
-      source: source.slice(0, 120),
-      link: link && /^https?:\/\//i.test(link) ? link.slice(0, 2048) : undefined,
-      publishedAt,
+      title: verifiedTitle.slice(0, 300),
+      contentOrSnippet: effectiveContent.slice(0, 5000),
+      source: verifiedSource.slice(0, 120),
+      link: verifiedLink,
+      publishedAt: verifiedRssItem?.pubDate || publishedAt,
       imageUrl:
-        imageUrl && /^https?:\/\//i.test(imageUrl)
+        verifiedRssItem?.imageUrl ||
+        (imageUrl && /^https?:\/\//i.test(imageUrl)
           ? imageUrl.slice(0, 2048)
-          : undefined,
-      category,
-      isCustom,
+          : undefined),
+      category: verifiedRssItem?.category || category,
+      isCustom: isCustom || !verifiedRssItem,
+      fullTextExtracted,
+      forceRefresh,
     });
 
     return NextResponse.json(simplified);

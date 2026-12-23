@@ -1,21 +1,33 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookmarkCheck,
   BookmarkPlus,
   BookOpen,
+  Columns2,
+  Database,
   ExternalLink,
+  FileCheck2,
   FileText,
+  GraduationCap,
   Headphones,
   Languages,
   Loader2,
+  MousePointerClick,
   Sparkles,
   Square,
   Type,
   Volume2,
+  X,
 } from 'lucide-react';
-import { KeyVocabulary, SimplifiedArticle } from '@/types';
+import {
+  KeyVocabulary,
+  PlaybackRate,
+  SimplifiedArticle,
+  VoiceAccent,
+  VoiceGender,
+} from '@/types';
 import {
   getSavedWords,
   saveWordToNotebook,
@@ -23,14 +35,16 @@ import {
 } from '@/lib/storage';
 import {
   getPreferredAccent,
+  getPreferredGender,
   isSpeechSynthesisSupported,
   prefetchSpeech,
   setActiveSpeechRate,
   setPreferredAccent,
+  setPreferredGender,
   speakText,
   stopSpeaking,
-  VoiceAccent,
 } from '@/lib/speech';
+import { splitEnglishSentences } from '@/lib/textUtils';
 
 interface InteractiveReaderProps {
   article: SimplifiedArticle;
@@ -39,8 +53,8 @@ interface InteractiveReaderProps {
 
 type SpeakingMode =
   | { type: 'idle' }
-  | { type: 'full'; paragraphIndex: number }
-  | { type: 'paragraph'; paragraphIndex: number };
+  | { type: 'full'; paragraphIndex: number; sentenceIndex: number }
+  | { type: 'paragraph'; paragraphIndex: number; sentenceIndex: number };
 
 type ReaderFontSize = 'normal' | 'large' | 'xlarge';
 type ReaderPaperTheme = 'light' | 'sepia';
@@ -49,6 +63,21 @@ interface ParsedToken {
   leading: string;
   core: string;
   trailing: string;
+}
+
+interface PhraseSelectionState {
+  pIdx: number;
+  sIdx: number;
+  sentence: string;
+  startTokenIdx: number;
+  endTokenIdx: number;
+  phrase: string;
+}
+
+const PLAYBACK_RATES: PlaybackRate[] = [0.75, 0.9, 1.0, 1.15];
+
+function splitIntoSentences(text: string): string[] {
+  return splitEnglishSentences(text);
 }
 
 function parseWordToken(token: string): ParsedToken {
@@ -71,12 +100,9 @@ function isSafeHttpUrl(url?: string): boolean {
 }
 
 function SoundBars({ light = false }: { light?: boolean }) {
-  const barColor = light ? 'bg-white' : 'bg-blue-600';
+  const barColor = light ? 'bg-white' : 'bg-blue-600 dark:bg-blue-400';
   return (
-    <span
-      aria-hidden="true"
-      className="inline-flex h-3.5 items-end gap-[2px]"
-    >
+    <span aria-hidden="true" className="inline-flex h-3.5 items-end gap-[2px]">
       <span
         className={`h-full w-[2.5px] origin-bottom rounded-full ${barColor} animate-sound-bar-1`}
       />
@@ -91,9 +117,9 @@ function SoundBars({ light = false }: { light?: boolean }) {
 }
 
 const FONT_SIZE_CLASS: Record<ReaderFontSize, string> = {
-  normal: 'text-[17px] leading-[1.85] sm:text-[18px] sm:leading-[1.9]',
-  large: 'text-[19px] leading-[1.9] sm:text-[20px] sm:leading-[1.95]',
-  xlarge: 'text-[21px] leading-[1.95] sm:text-[22px] sm:leading-[2.0]',
+  normal: 'text-[16px] leading-[1.8] sm:text-[18px] sm:leading-[1.9]',
+  large: 'text-[18px] leading-[1.85] sm:text-[20px] sm:leading-[1.95]',
+  xlarge: 'text-[20px] leading-[1.9] sm:text-[22px] sm:leading-[2.0]',
 };
 
 export default function InteractiveReader({
@@ -103,10 +129,21 @@ export default function InteractiveReader({
   const [openTranslations, setOpenTranslations] = useState<
     Record<number, boolean>
   >({});
+  const [parallelMode, setParallelMode] = useState(false);
+  const [phraseSelectMode, setPhraseSelectMode] = useState(false);
+  const [activePhrase, setActivePhrase] = useState<PhraseSelectionState | null>(
+    null
+  );
+  const [dragSelection, setDragSelection] = useState<{
+    phrase: string;
+    contextSentence: string;
+  } | null>(null);
+
   const [showTitleTr, setShowTitleTr] = useState(false);
   const [showOriginal, setShowOriginal] = useState(false);
-  const [speechRate, setSpeechRate] = useState<0.8 | 1.0>(0.8);
+  const [speechRate, setSpeechRate] = useState<PlaybackRate>(0.9);
   const [accent, setAccent] = useState<VoiceAccent>('us');
+  const [gender, setGender] = useState<VoiceGender>('male');
   const [fontSize, setFontSize] = useState<ReaderFontSize>('normal');
   const [paperTheme, setPaperTheme] = useState<ReaderPaperTheme>('light');
   const [speakingMode, setSpeakingMode] = useState<SpeakingMode>({
@@ -117,14 +154,23 @@ export default function InteractiveReader({
   const [savedWordsSet, setSavedWordsSet] = useState<Set<string>>(new Set());
 
   const playbackIdRef = useRef(0);
-  const speechRateRef = useRef<0.8 | 1.0>(0.8);
+  const speechRateRef = useRef<PlaybackRate>(0.9);
   const accentRef = useRef<VoiceAccent>('us');
+  const genderRef = useRef<VoiceGender>('male');
+
+  const paragraphSentences = useMemo(
+    () => article.paragraphs.map((p) => splitIntoSentences(p.en)),
+    [article.paragraphs]
+  );
 
   useEffect(() => {
     setTtsSupported(isSpeechSynthesisSupported());
     const savedAccent = getPreferredAccent();
+    const savedGender = getPreferredGender();
     setAccent(savedAccent);
+    setGender(savedGender);
     accentRef.current = savedAccent;
+    genderRef.current = savedGender;
 
     const syncSaved = () => {
       const words = getSavedWords();
@@ -145,7 +191,7 @@ export default function InteractiveReader({
     };
   }, []);
 
-  const handleChangeSpeechRate = (nextRate: 0.8 | 1.0) => {
+  const handleChangeSpeechRate = (nextRate: PlaybackRate) => {
     speechRateRef.current = nextRate;
     setSpeechRate(nextRate);
     setActiveSpeechRate(nextRate);
@@ -155,6 +201,15 @@ export default function InteractiveReader({
     accentRef.current = nextAccent;
     setAccent(nextAccent);
     setPreferredAccent(nextAccent);
+    if (speakingMode.type !== 'idle') {
+      handleStopAudio();
+    }
+  };
+
+  const handleChangeGender = (nextGender: VoiceGender) => {
+    genderRef.current = nextGender;
+    setGender(nextGender);
+    setPreferredGender(nextGender);
     if (speakingMode.type !== 'idle') {
       handleStopAudio();
     }
@@ -198,101 +253,96 @@ export default function InteractiveReader({
     setSpeakingMode({ type: 'idle' });
   };
 
+  const playSentenceQueue = (
+    queue: Array<{ pIdx: number; sIdx: number; text: string }>,
+    modeType: 'full' | 'paragraph'
+  ) => {
+    const sessionId = playbackIdRef.current + 1;
+    playbackIdRef.current = sessionId;
+
+    if (queue.length === 0) return;
+    if (queue[1]?.text) {
+      prefetchSpeech(queue[1].text, accentRef.current, genderRef.current);
+    }
+
+    const playAt = (step: number) => {
+      if (playbackIdRef.current !== sessionId) return;
+      if (step >= queue.length) {
+        setAudioLoading(false);
+        setSpeakingMode({ type: 'idle' });
+        return;
+      }
+
+      const current = queue[step];
+      const next = queue[step + 1];
+      if (next?.text) {
+        prefetchSpeech(next.text, accentRef.current, genderRef.current);
+      }
+
+      setSpeakingMode({
+        type: modeType,
+        paragraphIndex: current.pIdx,
+        sentenceIndex: current.sIdx,
+      });
+
+      speakText(current.text, {
+        rate: speechRateRef.current,
+        accent: accentRef.current,
+        gender: genderRef.current,
+        onLoading: (isLoading) => {
+          if (playbackIdRef.current === sessionId) {
+            setAudioLoading(isLoading);
+          }
+        },
+        onEnd: () => playAt(step + 1),
+        onError: () => {
+          if (playbackIdRef.current === sessionId) {
+            setAudioLoading(false);
+            setSpeakingMode({ type: 'idle' });
+          }
+        },
+      });
+    };
+
+    playAt(0);
+  };
+
   const handlePlayFullArticle = () => {
     if (speakingMode.type === 'full') {
       handleStopAudio();
       return;
     }
 
-    const sessionId = playbackIdRef.current + 1;
-    playbackIdRef.current = sessionId;
+    const queue: Array<{ pIdx: number; sIdx: number; text: string }> = [
+      { pIdx: -1, sIdx: 0, text: article.a2Title },
+    ];
 
-    if (article.paragraphs[0]?.en) {
-      prefetchSpeech(article.paragraphs[0].en, accentRef.current);
-    }
-
-    const playParagraphAt = (index: number) => {
-      if (playbackIdRef.current !== sessionId) return;
-      if (index >= article.paragraphs.length) {
-        setAudioLoading(false);
-        setSpeakingMode({ type: 'idle' });
-        return;
-      }
-
-      if (article.paragraphs[index + 1]?.en) {
-        prefetchSpeech(article.paragraphs[index + 1].en, accentRef.current);
-      }
-
-      setSpeakingMode({ type: 'full', paragraphIndex: index });
-      speakText(article.paragraphs[index].en, {
-        rate: speechRateRef.current,
-        accent: accentRef.current,
-        onLoading: (isLoading) => {
-          if (playbackIdRef.current === sessionId) {
-            setAudioLoading(isLoading);
-          }
-        },
-        onEnd: () => {
-          playParagraphAt(index + 1);
-        },
-        onError: () => {
-          setAudioLoading(false);
-          setSpeakingMode({ type: 'idle' });
-        },
+    paragraphSentences.forEach((sentences, pIdx) => {
+      sentences.forEach((sentence, sIdx) => {
+        queue.push({ pIdx, sIdx, text: sentence });
       });
-    };
-
-    setSpeakingMode({ type: 'full', paragraphIndex: -1 });
-    speakText(article.a2Title, {
-      rate: speechRateRef.current,
-      accent: accentRef.current,
-      onLoading: (isLoading) => {
-        if (playbackIdRef.current === sessionId) {
-          setAudioLoading(isLoading);
-        }
-      },
-      onEnd: () => playParagraphAt(0),
-      onError: () => {
-        setAudioLoading(false);
-        setSpeakingMode({ type: 'idle' });
-      },
     });
+
+    playSentenceQueue(queue, 'full');
   };
 
-  const handlePlaySingleParagraph = (idx: number, text: string) => {
+  const handlePlaySingleParagraph = (pIdx: number) => {
     if (
       speakingMode.type === 'paragraph' &&
-      speakingMode.paragraphIndex === idx
+      speakingMode.paragraphIndex === pIdx
     ) {
       handleStopAudio();
       return;
     }
 
-    const sessionId = playbackIdRef.current + 1;
-    playbackIdRef.current = sessionId;
-    setSpeakingMode({ type: 'paragraph', paragraphIndex: idx });
+    const sentences = paragraphSentences[pIdx] || [];
+    const queue = sentences.map((sentence, sIdx) => ({
+      pIdx,
+      sIdx,
+      text: sentence,
+    }));
 
-    speakText(text, {
-      rate: speechRateRef.current,
-      accent: accentRef.current,
-      onLoading: (isLoading) => {
-        if (playbackIdRef.current === sessionId) {
-          setAudioLoading(isLoading);
-        }
-      },
-      onEnd: () => {
-        if (playbackIdRef.current === sessionId) {
-          setAudioLoading(false);
-          setSpeakingMode({ type: 'idle' });
-        }
-      },
-      onError: () => {
-        if (playbackIdRef.current === sessionId) {
-          setAudioLoading(false);
-          setSpeakingMode({ type: 'idle' });
-        }
-      },
-    });
+    playSentenceQueue(queue, 'paragraph');
   };
 
   const handleQuickSaveKeyVocab = (vocab: KeyVocabulary) => {
@@ -305,105 +355,248 @@ export default function InteractiveReader({
     });
   };
 
-  const renderClickableParagraph = (paragraphText: string) => {
-    const sentences = paragraphText.split(/(?<=[.!?])\s+/);
+  /**
+   * PC fare sürükleme ile 2-6 kelimelik ifade (phrasal verb / idiom) algılama
+   */
+  const handleParagraphMouseUp = (paragraphText: string) => {
+    if (typeof window === 'undefined') return;
+    const sel = window.getSelection();
+    const rawText = sel?.toString().replace(/\s+/g, ' ').trim() || '';
+    if (!rawText) return;
+
+    const wordParts = rawText.split(' ').filter(Boolean);
+    if (wordParts.length >= 2 && wordParts.length <= 6 && rawText.length <= 80) {
+      const sentences = splitIntoSentences(paragraphText);
+      const hitSentence =
+        sentences.find((s) =>
+          s.toLowerCase().includes(rawText.toLowerCase().slice(0, 18))
+        ) || paragraphText;
+      setDragSelection({
+        phrase: rawText,
+        contextSentence: hitSentence.trim(),
+      });
+    }
+  };
+
+  /**
+   * Mobil + PC dokunmatik Çoklu İfade Seçimi (başlangıç + bitiş kelimeye dokun)
+   */
+  const handleWordClick = (
+    core: string,
+    sentence: string,
+    pIdx: number | undefined,
+    sIdx: number,
+    tIdx: number,
+    tokens: string[]
+  ) => {
+    setDragSelection(null);
+
+    if (!phraseSelectMode || typeof pIdx !== 'number') {
+      onSelectWord(core, sentence.trim());
+      return;
+    }
+
+    if (
+      activePhrase &&
+      activePhrase.pIdx === pIdx &&
+      activePhrase.sIdx === sIdx
+    ) {
+      const start = Math.min(activePhrase.startTokenIdx, tIdx);
+      const end = Math.max(activePhrase.startTokenIdx, tIdx);
+      const sliceText = tokens
+        .slice(start, end + 1)
+        .join('')
+        .replace(/^[^\p{L}\p{N}']+|[^\p{L}\p{N}']+$/gu, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+      const wordsInSlice = sliceText.split(' ').filter(Boolean);
+      if (wordsInSlice.length <= 6 && sliceText.length > 0) {
+        setActivePhrase({
+          pIdx,
+          sIdx,
+          sentence: sentence.trim(),
+          startTokenIdx: start,
+          endTokenIdx: end,
+          phrase: sliceText,
+        });
+        return;
+      }
+    }
+
+    setActivePhrase({
+      pIdx,
+      sIdx,
+      sentence: sentence.trim(),
+      startTokenIdx: tIdx,
+      endTokenIdx: tIdx,
+      phrase: core,
+    });
+  };
+
+  const renderClickableText = (text: string, pIdx?: number) => {
+    const sentences = splitIntoSentences(text);
 
     return sentences.map((sentence, sIdx) => {
+      const isHighlightedSentence =
+        typeof pIdx === 'number' &&
+        speakingMode.type !== 'idle' &&
+        speakingMode.paragraphIndex === pIdx &&
+        speakingMode.sentenceIndex === sIdx;
+
       const tokens = sentence.split(/(\s+)/);
       return (
         <React.Fragment key={sIdx}>
-          {tokens.map((token, tIdx) => {
-            if (/^\s+$/.test(token) || !token) {
-              return <React.Fragment key={tIdx}>{token}</React.Fragment>;
+          <span
+            className={
+              isHighlightedSentence
+                ? 'rounded-lg bg-amber-200/80 px-1 py-0.5 text-slate-950 transition-colors duration-200 dark:bg-amber-400/25 dark:text-amber-100'
+                : 'transition-colors duration-200'
             }
+          >
+            {tokens.map((token, tIdx) => {
+              if (/^\s+$/.test(token) || !token) {
+                return <React.Fragment key={tIdx}>{token}</React.Fragment>;
+              }
 
-            const { leading, core, trailing } = parseWordToken(token);
-            if (!core || !/\p{L}/u.test(core)) {
-              return <React.Fragment key={tIdx}>{token}</React.Fragment>;
-            }
+              const { leading, core, trailing } = parseWordToken(token);
+              if (!core || !/\p{L}/u.test(core)) {
+                return <React.Fragment key={tIdx}>{token}</React.Fragment>;
+              }
 
-            const isSaved = savedWordsSet.has(core.toLowerCase());
+              const isSaved = savedWordsSet.has(core.toLowerCase());
+              const isInSelectedPhrase =
+                phraseSelectMode &&
+                activePhrase &&
+                activePhrase.pIdx === pIdx &&
+                activePhrase.sIdx === sIdx &&
+                tIdx >= activePhrase.startTokenIdx &&
+                tIdx <= activePhrase.endTokenIdx;
 
-            return (
-              <React.Fragment key={tIdx}>
-                {leading}
-                <button
-                  type="button"
-                  onClick={() => onSelectWord(core, sentence.trim())}
-                  className={`inline rounded-md px-0.5 py-0.5 text-left font-normal transition-colors hover:bg-blue-100/90 hover:text-blue-900 active:bg-blue-200 ${
-                    isSaved
-                      ? 'bg-emerald-100/70 font-medium text-emerald-950 underline decoration-emerald-500 decoration-2 underline-offset-4'
-                      : ''
-                  }`}
-                >
-                  {core}
-                </button>
-                {trailing}
-              </React.Fragment>
-            );
-          })}
+              return (
+                <React.Fragment key={tIdx}>
+                  {leading}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleWordClick(core, sentence, pIdx, sIdx, tIdx, tokens)
+                    }
+                    className={`inline rounded-md px-0.5 py-0.5 text-left font-normal transition-colors hover:bg-blue-100/90 hover:text-blue-900 active:bg-blue-200 dark:hover:bg-blue-500/30 dark:hover:text-blue-100 ${
+                      isInSelectedPhrase
+                        ? 'bg-violet-200 font-semibold text-violet-950 ring-1 ring-violet-400 dark:bg-violet-500/40 dark:text-white'
+                        : isSaved
+                        ? 'bg-emerald-100/70 font-medium text-emerald-950 underline decoration-emerald-500 decoration-2 underline-offset-4 dark:bg-emerald-500/20 dark:text-emerald-200'
+                        : ''
+                    }`}
+                  >
+                    {core}
+                  </button>
+                  {trailing}
+                </React.Fragment>
+              );
+            })}
+          </span>
           {sIdx < sentences.length - 1 ? ' ' : ''}
         </React.Fragment>
       );
     });
   };
 
-  const activeLevel = article.level === 'B1' ? 'B1' : 'A2';
+  const activeLevel =
+    article.level === 'B2' ? 'B2' : article.level === 'B1' ? 'B1' : 'A2';
+
+  const levelBadgeClass =
+    activeLevel === 'B2'
+      ? 'bg-violet-50 text-violet-700 ring-1 ring-violet-200/60 dark:bg-violet-500/15 dark:text-violet-300 dark:ring-violet-500/30'
+      : activeLevel === 'B1'
+      ? 'bg-indigo-50 text-indigo-700 ring-1 ring-indigo-200/60 dark:bg-indigo-500/15 dark:text-indigo-300 dark:ring-indigo-500/30'
+      : 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/60 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-500/30';
+
+  const levelLabel =
+    activeLevel === 'B2'
+      ? 'CEFR B2 İleri-Orta Metin'
+      : activeLevel === 'B1'
+      ? 'CEFR B1 Orta Seviye Metin'
+      : 'CEFR A2 Basitleştirilmiş Metin';
+
   const paperCardClass =
     paperTheme === 'sepia'
-      ? 'bg-[#fcf8ee] border-amber-200/80 text-stone-800'
-      : 'bg-white border-slate-200/80 text-slate-800';
+      ? 'bg-[#fcf8ee] border-amber-200/80 text-stone-800 dark:bg-[#231f18] dark:border-amber-900/60 dark:text-amber-50'
+      : 'bg-white border-slate-200/80 text-slate-800 dark:bg-slate-900 dark:border-slate-800 dark:text-slate-100';
+
+  const isTitleSpeaking =
+    speakingMode.type === 'full' && speakingMode.paragraphIndex === -1;
+
+  const pendingPhrase = activePhrase
+    ? { phrase: activePhrase.phrase, contextSentence: activePhrase.sentence }
+    : dragSelection;
 
   return (
     <div id="reading-section" className="space-y-5">
       {/* Modern Editorial Başlık & Stüdyo Ses Oynatıcı Kartı */}
-      <div className="overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-sm">
-        <div className="p-5 sm:p-7">
+      <div className="overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <div className="p-4 sm:p-7">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <span
-              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold ${
-                activeLevel === 'B1'
-                  ? 'bg-indigo-50 text-indigo-700 ring-1 ring-indigo-200/60'
-                  : 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/60'
-              }`}
-            >
-              <Sparkles className="h-3.5 w-3.5" />
-              {activeLevel === 'B1'
-                ? 'CEFR B1 Orta Seviye Metin'
-                : 'CEFR A2 Basitleştirilmiş Metin'}
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold ${levelBadgeClass}`}
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                {levelLabel}
+              </span>
+
+              {article.fullTextExtracted && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-sky-50 px-2.5 py-1 text-[11px] font-semibold text-sky-700 dark:bg-sky-500/15 dark:text-sky-300">
+                  <FileCheck2 className="h-3 w-3" />
+                  Tam Metin
+                </span>
+              )}
+
+              {article.fromSharedCache && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                  <Database className="h-3 w-3" />
+                  Hızlı Önbellek
+                </span>
+              )}
+            </div>
 
             <button
               type="button"
               onClick={() => setShowTitleTr((prev) => !prev)}
-              className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-100"
+              className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
             >
-              <Languages className="h-3.5 w-3.5 text-blue-600" />
+              <Languages className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
               <span>
                 {showTitleTr ? 'Başlık Çevirisini Gizle' : 'Başlığı Çevir'}
               </span>
             </button>
           </div>
 
-          <h1 className="text-2xl font-extrabold leading-tight tracking-tight text-slate-900 sm:text-3xl">
-            {renderClickableParagraph(article.a2Title)}
+          <h1
+            className={`text-xl font-extrabold leading-tight tracking-tight text-slate-900 sm:text-3xl dark:text-white ${
+              isTitleSpeaking
+                ? 'rounded-xl bg-amber-100/80 px-2 py-1 dark:bg-amber-400/20'
+                : ''
+            }`}
+          >
+            {renderClickableText(article.a2Title)}
           </h1>
 
-          {showTitleTr && article.a2TitleTr && (
-            <p className="mt-3 rounded-2xl border border-blue-100 bg-blue-50/70 px-4 py-2.5 text-sm font-semibold text-blue-950">
+          {(showTitleTr || parallelMode) && article.a2TitleTr && (
+            <p className="mt-3 rounded-2xl border border-blue-100 bg-blue-50/70 px-4 py-2.5 text-sm font-semibold text-blue-950 dark:border-blue-900/50 dark:bg-blue-950/40 dark:text-blue-100">
               {article.a2TitleTr}
             </p>
           )}
         </div>
 
-        {/* Koyu Stüdyo Ses Çubuğu (Erkek Ses + Aksan + Hız) */}
+        {/* Stüdyo Ses Çubuğu */}
         {ttsSupported && (
-          <div className="flex flex-wrap items-center justify-between gap-3 bg-gradient-to-r from-slate-900 via-slate-900 to-indigo-950 px-5 py-3.5 text-white sm:px-7">
-            <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2.5 bg-gradient-to-r from-slate-900 via-slate-900 to-indigo-950 px-4 py-3 text-white sm:px-7 sm:py-3.5">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={handlePlayFullArticle}
-                className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold shadow-md transition-all sm:text-sm ${
+                className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold shadow-md transition-all sm:px-4 sm:py-2.5 sm:text-sm ${
                   speakingMode.type === 'full'
                     ? 'bg-rose-500 text-white hover:bg-rose-600'
                     : 'bg-blue-500 text-white hover:bg-blue-400'
@@ -413,7 +606,7 @@ export default function InteractiveReader({
                   audioLoading ? (
                     <>
                       <Loader2 className="h-4 w-4 animate-spin" />
-                      <span>Ses Hazırlanıyor...</span>
+                      <span>Hazırlanıyor...</span>
                     </>
                   ) : (
                     <>
@@ -429,86 +622,138 @@ export default function InteractiveReader({
                 )}
               </button>
 
-              {/* Hız Seçici: 0.8x / 1.0x */}
               <div
                 role="group"
                 aria-label="Okuma hızı"
-                className="inline-flex rounded-xl bg-white/10 p-0.5 text-xs font-bold"
+                className="inline-flex rounded-xl bg-white/10 p-0.5 text-[11px] font-bold sm:text-xs"
               >
-                <button
-                  type="button"
-                  onClick={() => handleChangeSpeechRate(0.8)}
-                  className={`rounded-lg px-2.5 py-1.5 transition-colors ${
-                    speechRate === 0.8
-                      ? 'bg-white text-slate-900 shadow-sm'
-                      : 'text-slate-300 hover:text-white'
-                  }`}
-                >
-                  0.8x
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleChangeSpeechRate(1.0)}
-                  className={`rounded-lg px-2.5 py-1.5 transition-colors ${
-                    speechRate === 1.0
-                      ? 'bg-white text-slate-900 shadow-sm'
-                      : 'text-slate-300 hover:text-white'
-                  }`}
-                >
-                  1.0x
-                </button>
+                {PLAYBACK_RATES.map((rate) => (
+                  <button
+                    key={rate}
+                    type="button"
+                    onClick={() => handleChangeSpeechRate(rate)}
+                    className={`rounded-lg px-2 py-1.5 transition-colors sm:px-2.5 ${
+                      speechRate === rate
+                        ? 'bg-white text-slate-900 shadow-sm'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    {rate}x
+                  </button>
+                ))}
               </div>
             </div>
 
-            {/* Erkek Ses Aksan Seçici (US Erkek / UK Erkek) */}
-            <div
-              role="group"
-              aria-label="İngilizce erkek ses aksanı"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 p-0.5 text-xs font-semibold"
-            >
-              <button
-                type="button"
-                onClick={() => handleChangeAccent('us')}
-                className={`rounded-lg px-2.5 py-1.5 transition-colors ${
-                  accent === 'us'
-                    ? 'bg-blue-500 text-white shadow-sm'
-                    : 'text-slate-300 hover:text-white'
-                }`}
+            <div className="flex flex-wrap items-center gap-2">
+              <div
+                role="group"
+                aria-label="Spiker sesi"
+                className="inline-flex items-center rounded-xl bg-white/10 p-0.5 text-xs font-semibold"
               >
-                US Erkek
-              </button>
-              <button
-                type="button"
-                onClick={() => handleChangeAccent('uk')}
-                className={`rounded-lg px-2.5 py-1.5 transition-colors ${
-                  accent === 'uk'
-                    ? 'bg-blue-500 text-white shadow-sm'
-                    : 'text-slate-300 hover:text-white'
-                }`}
+                <button
+                  type="button"
+                  onClick={() => handleChangeGender('male')}
+                  className={`rounded-lg px-2.5 py-1.5 transition-colors ${
+                    gender === 'male'
+                      ? 'bg-indigo-500 text-white shadow-sm'
+                      : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  Erkek
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleChangeGender('female')}
+                  className={`rounded-lg px-2.5 py-1.5 transition-colors ${
+                    gender === 'female'
+                      ? 'bg-pink-500 text-white shadow-sm'
+                      : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  Kadın
+                </button>
+              </div>
+
+              <div
+                role="group"
+                aria-label="İngilizce aksan"
+                className="inline-flex items-center rounded-xl bg-white/10 p-0.5 text-xs font-semibold"
               >
-                UK Erkek
-              </button>
+                <button
+                  type="button"
+                  onClick={() => handleChangeAccent('us')}
+                  className={`rounded-lg px-2.5 py-1.5 transition-colors ${
+                    accent === 'us'
+                      ? 'bg-blue-500 text-white shadow-sm'
+                      : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  US
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleChangeAccent('uk')}
+                  className={`rounded-lg px-2.5 py-1.5 transition-colors ${
+                    accent === 'uk'
+                      ? 'bg-blue-500 text-white shadow-sm'
+                      : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  UK
+                </button>
+              </div>
             </div>
           </div>
         )}
 
-        {/* Okuma Konfor Araç Çubuğu: Yazı Boyutu, Kağıt Modu, Çeviri ve Orijinal Metin */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 bg-slate-50/70 px-5 py-3 sm:px-7">
-          <div className="flex flex-wrap items-center gap-2">
+        {/* Okuma Konfor & Görünüm Araç Çubuğu */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 bg-slate-50/70 px-4 py-3 sm:px-7 dark:border-slate-800 dark:bg-slate-950/60">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+            {/* #2 Paralel EN | TR Modu */}
+            <button
+              type="button"
+              onClick={() => setParallelMode((prev) => !prev)}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors ${
+                parallelMode
+                  ? 'border-blue-500 bg-blue-600 text-white shadow-sm'
+                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
+              }`}
+            >
+              <Columns2 className="h-3.5 w-3.5" />
+              <span>Paralel EN|TR</span>
+            </button>
+
+            {/* #4 Çoklu Kelime / İfade Seçme Modu (Mobil + PC uyumlu) */}
+            <button
+              type="button"
+              onClick={() => {
+                setPhraseSelectMode((prev) => !prev);
+                setActivePhrase(null);
+                setDragSelection(null);
+              }}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors ${
+                phraseSelectMode
+                  ? 'border-violet-500 bg-violet-600 text-white shadow-sm'
+                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
+              }`}
+            >
+              <MousePointerClick className="h-3.5 w-3.5" />
+              <span>İfade Seç</span>
+            </button>
+
             <button
               type="button"
               onClick={cycleFontSize}
               title="Yazı Boyutunu Değiştir"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-100"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
             >
-              <Type className="h-3.5 w-3.5 text-blue-600" />
+              <Type className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
               <span>
-                Yazı:{' '}
                 {fontSize === 'normal'
-                  ? 'Normal'
+                  ? 'A'
                   : fontSize === 'large'
-                  ? 'Büyük'
-                  : 'Çok Büyük'}
+                  ? 'A+'
+                  : 'A++'}
               </span>
             </button>
 
@@ -517,29 +762,29 @@ export default function InteractiveReader({
               onClick={() =>
                 setPaperTheme((t) => (t === 'light' ? 'sepia' : 'light'))
               }
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors ${
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
                 paperTheme === 'sepia'
-                  ? 'border-amber-300 bg-[#fcf8ee] text-amber-900'
-                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+                  ? 'border-amber-300 bg-[#fcf8ee] text-amber-900 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-200'
+                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
               }`}
             >
-              <span>{paperTheme === 'sepia' ? 'Sepya Kağıt' : 'Aydınlık'}</span>
+              <span>{paperTheme === 'sepia' ? 'Sepya' : 'Kağıt'}</span>
             </button>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={toggleAllTranslations}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-100"
-            >
-              <Languages className="h-3.5 w-3.5 text-blue-600" />
-              <span>
-                {allTranslationsOpen
-                  ? 'Çevirileri Gizle'
-                  : 'Tüm Çevirileri Göster'}
-              </span>
-            </button>
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+            {!parallelMode && (
+              <button
+                type="button"
+                onClick={toggleAllTranslations}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+              >
+                <Languages className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+                <span>
+                  {allTranslationsOpen ? 'Çevirileri Gizle' : 'Tüm Çeviriler'}
+                </span>
+              </button>
+            )}
 
             {(article.originalText || article.originalTitle) && (
               <button
@@ -547,15 +792,13 @@ export default function InteractiveReader({
                 onClick={() => setShowOriginal((prev) => !prev)}
                 className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors ${
                   showOriginal
-                    ? 'border-indigo-300 bg-indigo-50 text-indigo-700'
-                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+                    ? 'border-indigo-300 bg-indigo-50 text-indigo-700 dark:border-indigo-500/40 dark:bg-indigo-500/20 dark:text-indigo-200'
+                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
                 }`}
               >
                 <FileText className="h-3.5 w-3.5" />
                 <span>
-                  {showOriginal
-                    ? `${activeLevel} Metnine Dön`
-                    : 'Orijinal Metin'}
+                  {showOriginal ? `${activeLevel} Metni` : 'Orijinal'}
                 </span>
               </button>
             )}
@@ -563,30 +806,83 @@ export default function InteractiveReader({
         </div>
       </div>
 
+      {/* Çoklu İfade Seçim Çubuğu (Mobil + PC için yapışkan aksiyon çubuğu) */}
+      {(phraseSelectMode || pendingPhrase) && !showOriginal && (
+        <div className="sticky top-[70px] z-30 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-violet-300 bg-violet-50/95 px-4 py-3 text-xs text-violet-950 shadow-md backdrop-blur-md dark:border-violet-500/40 dark:bg-violet-950/90 dark:text-violet-100">
+          <div className="flex items-center gap-2">
+            <MousePointerClick className="h-4 w-4 shrink-0 text-violet-600 dark:text-violet-300" />
+            {pendingPhrase ? (
+              <span>
+                Seçilen ifade:{' '}
+                <strong className="rounded bg-white px-2 py-0.5 text-violet-800 dark:bg-slate-900 dark:text-violet-200">
+                  &ldquo;{pendingPhrase.phrase}&rdquo;
+                </strong>
+              </span>
+            ) : (
+              <span>
+                <strong>Çoklu İfade Modu:</strong> Bir ifadenin başlangıç ve
+                bitiş kelimesine dokun (örn. <em>give</em> → <em>up</em>).
+              </span>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2">
+            {pendingPhrase && (
+              <button
+                type="button"
+                onClick={() => {
+                  onSelectWord(
+                    pendingPhrase.phrase,
+                    pendingPhrase.contextSentence
+                  );
+                  setActivePhrase(null);
+                  setDragSelection(null);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-violet-600 px-3.5 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-violet-700"
+              >
+                <Languages className="h-3.5 w-3.5" />
+                <span>İfadeyi Çevir</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setActivePhrase(null);
+                setDragSelection(null);
+                setPhraseSelectMode(false);
+              }}
+              aria-label="İfade seçimini kapat"
+              className="rounded-lg p-1 text-violet-600 hover:bg-violet-200/60 dark:text-violet-300"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Tıkla-Çevir İpucu */}
-      {!showOriginal && (
-        <div className="flex items-center gap-2.5 rounded-2xl border border-blue-200/60 bg-blue-50/70 px-4 py-3 text-xs text-blue-950 sm:text-sm">
-          <BookOpen className="h-4 w-4 shrink-0 text-blue-600" />
+      {!showOriginal && !phraseSelectMode && (
+        <div className="flex items-center gap-2.5 rounded-2xl border border-blue-200/60 bg-blue-50/70 px-4 py-2.5 text-xs text-blue-950 sm:text-sm dark:border-blue-900/50 dark:bg-blue-950/40 dark:text-blue-100">
+          <BookOpen className="h-4 w-4 shrink-0 text-blue-600 dark:text-blue-400" />
           <span>
-            <strong>Tıkla-Çevir:</strong> Herhangi bir İngilizce kelimeye
-            dokunarak bağlamdaki Türkçe anlamını görün, erkek sesle telaffuzunu
-            dinleyin ve <strong>Kelime Defteri</strong>&apos;ne ekleyin.
+            Tek kelimeye dokunarak çevir; deyim/kalıp için{' '}
+            <strong>İfade Seç</strong>&apos;i aç veya PC&apos;de fareyle seç.
           </span>
         </div>
       )}
 
-      {/* Orijinal Haber veya Etkileşimli Paragraflar */}
+      {/* Orijinal Haber veya Etkileşimli Paragraflar (Normal / Paralel EN|TR) */}
       {showOriginal ? (
-        <div className="rounded-3xl border border-indigo-200/80 bg-white p-5 shadow-sm sm:p-7">
-          <div className="mb-3 inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-3 py-1 text-xs font-bold text-indigo-700">
+        <div className="rounded-3xl border border-indigo-200/80 bg-white p-5 shadow-sm sm:p-7 dark:border-indigo-900/60 dark:bg-slate-900">
+          <div className="mb-3 inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-3 py-1 text-xs font-bold text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300">
             <FileText className="h-3.5 w-3.5" />
-            Orijinal Haber Özeti ({article.source})
+            Orijinal Haber Metni ({article.source})
           </div>
-          <h2 className="text-xl font-bold text-slate-900">
+          <h2 className="text-xl font-bold text-slate-900 dark:text-white">
             {article.originalTitle}
           </h2>
           {article.originalText && (
-            <p className="mt-3 whitespace-pre-line text-base leading-relaxed text-slate-700">
+            <p className="mt-3 whitespace-pre-line text-base leading-relaxed text-slate-700 dark:text-slate-300">
               {article.originalText}
             </p>
           )}
@@ -595,7 +891,7 @@ export default function InteractiveReader({
               href={article.originalUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="mt-5 inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-bold text-white transition-colors hover:bg-slate-800"
+              className="mt-5 inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-bold text-white transition-colors hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500"
             >
               <span>Haberin Tamamını Kaynağında Aç ({article.source})</span>
               <ExternalLink className="h-3.5 w-3.5" />
@@ -606,10 +902,8 @@ export default function InteractiveReader({
         <div className="space-y-4">
           {article.paragraphs.map((para, idx) => {
             const isSpeakingThis =
-              (speakingMode.type === 'full' &&
-                speakingMode.paragraphIndex === idx) ||
-              (speakingMode.type === 'paragraph' &&
-                speakingMode.paragraphIndex === idx);
+              speakingMode.type !== 'idle' &&
+              speakingMode.paragraphIndex === idx;
             const isParagraphActive =
               speakingMode.type === 'paragraph' &&
               speakingMode.paragraphIndex === idx;
@@ -618,9 +912,10 @@ export default function InteractiveReader({
             return (
               <article
                 key={idx}
-                className={`relative overflow-hidden rounded-3xl border p-5 shadow-sm transition-all sm:p-6 ${paperCardClass} ${
+                onMouseUp={() => handleParagraphMouseUp(para.en)}
+                className={`relative overflow-hidden rounded-3xl border p-4 shadow-sm transition-all sm:p-6 ${paperCardClass} ${
                   isSpeakingThis
-                    ? 'border-blue-500 ring-2 ring-blue-200/80'
+                    ? 'border-blue-500 ring-2 ring-blue-200/80 dark:border-blue-400 dark:ring-blue-500/30'
                     : ''
                 }`}
               >
@@ -628,28 +923,49 @@ export default function InteractiveReader({
                   <div className="absolute inset-y-0 left-0 w-1.5 bg-gradient-to-b from-blue-500 to-indigo-600" />
                 )}
 
-                <p className={FONT_SIZE_CLASS[fontSize]}>
-                  {renderClickableParagraph(para.en)}
-                </p>
+                {parallelMode ? (
+                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2 md:gap-6">
+                    <div>
+                      <span className="mb-1.5 inline-block rounded-md bg-blue-50 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-blue-700 dark:bg-blue-500/15 dark:text-blue-300">
+                        English ({activeLevel})
+                      </span>
+                      <p className={FONT_SIZE_CLASS[fontSize]}>
+                        {renderClickableText(para.en, idx)}
+                      </p>
+                    </div>
 
-                {/* Paragraf Alt Kontrolleri */}
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/60 pt-3">
+                    <div className="rounded-2xl border border-indigo-100/90 bg-indigo-50/40 p-3.5 md:border-l md:border-indigo-200/60 md:bg-indigo-50/30 md:p-4 dark:border-indigo-900/50 dark:bg-indigo-950/30">
+                      <span className="mb-1.5 inline-block rounded-md bg-indigo-100/80 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300">
+                        Türkçe Paralel Çeviri
+                      </span>
+                      <p className="text-sm leading-relaxed text-slate-700 sm:text-[15.5px] sm:leading-[1.8] dark:text-slate-200">
+                        {para.tr}
+                      </p>
+                    </div>
+                  </div>
+                ) : (
+                  <p className={FONT_SIZE_CLASS[fontSize]}>
+                    {renderClickableText(para.en, idx)}
+                  </p>
+                )}
+
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/60 pt-3 dark:border-slate-700/60">
                   <div className="flex items-center gap-2">
                     {ttsSupported && (
                       <button
                         type="button"
-                        onClick={() => handlePlaySingleParagraph(idx, para.en)}
+                        onClick={() => handlePlaySingleParagraph(idx)}
                         className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold transition-all ${
                           isParagraphActive
-                            ? 'bg-rose-100 text-rose-700'
-                            : 'bg-blue-50 text-blue-700 hover:bg-blue-100'
+                            ? 'bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300'
+                            : 'bg-blue-50 text-blue-700 hover:bg-blue-100 dark:bg-blue-500/15 dark:text-blue-300 dark:hover:bg-blue-500/25'
                         }`}
                       >
                         {isParagraphActive ? (
                           audioLoading ? (
                             <>
                               <Loader2 className="h-3.5 w-3.5 animate-spin text-rose-600" />
-                              <span>Ses Hazırlanıyor...</span>
+                              <span>Hazırlanıyor...</span>
                             </>
                           ) : (
                             <>
@@ -667,34 +983,36 @@ export default function InteractiveReader({
                     )}
 
                     {isSpeakingThis && !audioLoading && (
-                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 dark:text-blue-400">
                         <SoundBars />
-                        <span>Okunuyor</span>
+                        <span>Cümle {speakingMode.sentenceIndex + 1}</span>
                       </span>
                     )}
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => toggleParagraphTranslation(idx)}
-                    className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition-colors ${
-                      isTranslationVisible
-                        ? 'bg-indigo-50 text-indigo-700'
-                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200/80'
-                    }`}
-                  >
-                    <Languages className="h-3.5 w-3.5" />
-                    <span>
-                      {isTranslationVisible
-                        ? 'Türkçe Çeviriyi Gizle'
-                        : 'Türkçe Çeviriyi Göster'}
-                    </span>
-                  </button>
+                  {!parallelMode && (
+                    <button
+                      type="button"
+                      onClick={() => toggleParagraphTranslation(idx)}
+                      className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition-colors ${
+                        isTranslationVisible
+                          ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-200'
+                          : 'bg-slate-100 text-slate-700 hover:bg-slate-200/80 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
+                      }`}
+                    >
+                      <Languages className="h-3.5 w-3.5" />
+                      <span>
+                        {isTranslationVisible
+                          ? 'Çeviriyi Gizle'
+                          : 'Türkçe Çeviri'}
+                      </span>
+                    </button>
+                  )}
                 </div>
 
-                {isTranslationVisible && (
-                  <div className="mt-3 rounded-2xl border border-indigo-100 bg-indigo-50/50 p-4 text-sm leading-relaxed text-slate-700">
-                    <span className="mb-1 block text-[11px] font-extrabold uppercase tracking-wider text-indigo-600">
+                {!parallelMode && isTranslationVisible && (
+                  <div className="mt-3 rounded-2xl border border-indigo-100 bg-indigo-50/50 p-4 text-sm leading-relaxed text-slate-700 dark:border-indigo-900/50 dark:bg-indigo-950/40 dark:text-slate-200">
+                    <span className="mb-1 block text-[11px] font-extrabold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
                       Türkçe Çeviri
                     </span>
                     {para.tr}
@@ -706,19 +1024,80 @@ export default function InteractiveReader({
         </div>
       )}
 
+      {/* #3 Gramer & Kalıp Vurgulayıcı (Grammar Spotlight) */}
+      {article.grammarPoints && article.grammarPoints.length > 0 && (
+        <section className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-sm sm:p-7 dark:border-slate-800 dark:bg-slate-900">
+          <div className="mb-4 flex items-center gap-2">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-50 text-amber-600 dark:bg-amber-500/15 dark:text-amber-300">
+              <GraduationCap className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 className="text-base font-extrabold text-slate-900 sm:text-lg dark:text-white">
+                Haberdeki Gramer & Kalıplar (Grammar Spotlight)
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Bu {activeLevel} haberinde öne çıkan dilbilgisi yapıları ve
+                doğal ifadeler
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+            {article.grammarPoints.map((gp, idx) => (
+              <div
+                key={idx}
+                className="flex flex-col justify-between rounded-2xl border border-amber-200/70 bg-amber-50/40 p-4 dark:border-amber-500/25 dark:bg-amber-950/20"
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="rounded-lg bg-amber-100 px-2.5 py-1 text-xs font-extrabold text-amber-900 dark:bg-amber-500/20 dark:text-amber-200">
+                      {gp.pattern}
+                    </span>
+                    {ttsSupported && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          speakText(gp.exampleEn, {
+                            rate: 0.9,
+                            accent: accentRef.current,
+                            gender: genderRef.current,
+                          })
+                        }
+                        aria-label="Örnek cümleyi dinle"
+                        className="rounded-lg bg-white p-1.5 text-amber-700 shadow-sm hover:bg-amber-100 dark:bg-slate-800 dark:text-amber-300"
+                      >
+                        <Volume2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+
+                  <p className="mt-2.5 text-sm font-semibold leading-relaxed text-slate-900 dark:text-white">
+                    &ldquo;{gp.exampleEn}&rdquo;
+                  </p>
+                </div>
+
+                <p className="mt-2.5 border-t border-amber-200/60 pt-2 text-xs leading-relaxed text-slate-600 dark:border-amber-500/20 dark:text-slate-300">
+                  {gp.explanationTr}
+                </p>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
       {/* Haberin Anahtar Kelimeleri */}
       {article.keyVocabulary && article.keyVocabulary.length > 0 && (
         <section
           id="key-vocab-section"
-          className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-sm sm:p-7"
+          className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-sm sm:p-7 dark:border-slate-800 dark:bg-slate-900"
         >
           <div className="mb-4">
-            <h2 className="text-base font-extrabold text-slate-900 sm:text-lg">
+            <h2 className="text-base font-extrabold text-slate-900 sm:text-lg dark:text-white">
               Haberin Önemli Kelimeleri
             </h2>
-            <p className="text-xs text-slate-500">
-              {activeLevel} seviyesinde öne çıkan anahtar kelimeler — tek
-              tıkla dinleyip defterinize ekleyin
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              {activeLevel} seviyesinde öne çıkan anahtar kelimeler — tek tıkla
+              dinleyip SRS kelime defterinize ekleyin
             </p>
           </div>
 
@@ -728,14 +1107,14 @@ export default function InteractiveReader({
               return (
                 <div
                   key={`${vocab.word}-${index}`}
-                  className="flex flex-col justify-between rounded-2xl border border-slate-200/70 bg-slate-50/70 p-4 transition-colors hover:border-blue-200/80 hover:bg-white"
+                  className="flex flex-col justify-between rounded-2xl border border-slate-200/70 bg-slate-50/70 p-4 transition-colors hover:border-blue-200/80 hover:bg-white dark:border-slate-800 dark:bg-slate-800/60 dark:hover:border-blue-500/40 dark:hover:bg-slate-800"
                 >
                   <div>
                     <div className="flex items-center justify-between gap-2">
                       <button
                         type="button"
                         onClick={() => onSelectWord(vocab.word, vocab.example)}
-                        className="text-base font-extrabold text-slate-900 hover:text-blue-600"
+                        className="text-base font-extrabold text-slate-900 hover:text-blue-600 dark:text-white dark:hover:text-blue-400"
                       >
                         {vocab.word}
                       </button>
@@ -748,10 +1127,11 @@ export default function InteractiveReader({
                               speakText(vocab.word, {
                                 rate: 0.9,
                                 accent: accentRef.current,
+                                gender: genderRef.current,
                               })
                             }
                             aria-label={`${vocab.word} telaffuzunu dinle`}
-                            className="rounded-lg border border-slate-200 bg-white p-1.5 text-blue-600 shadow-sm hover:bg-blue-50"
+                            className="rounded-lg border border-slate-200 bg-white p-1.5 text-blue-600 shadow-sm hover:bg-blue-50 dark:border-slate-700 dark:bg-slate-900 dark:text-blue-400"
                           >
                             <Volume2 className="h-3.5 w-3.5" />
                           </button>
@@ -762,7 +1142,7 @@ export default function InteractiveReader({
                           disabled={alreadySaved}
                           className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-bold transition-colors ${
                             alreadySaved
-                              ? 'bg-emerald-100 text-emerald-700'
+                              ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300'
                               : 'bg-blue-600 text-white hover:bg-blue-700'
                           }`}
                         >
@@ -781,13 +1161,13 @@ export default function InteractiveReader({
                       </div>
                     </div>
 
-                    <div className="mt-1 text-sm font-bold text-blue-700">
+                    <div className="mt-1 text-sm font-bold text-blue-700 dark:text-blue-400">
                       {vocab.tr}
                     </div>
                   </div>
 
                   {vocab.example && (
-                    <p className="mt-2.5 border-t border-slate-200/70 pt-2 text-xs italic leading-relaxed text-slate-600">
+                    <p className="mt-2.5 border-t border-slate-200/70 pt-2 text-xs italic leading-relaxed text-slate-600 dark:border-slate-700 dark:text-slate-300">
                       &ldquo;{vocab.example}&rdquo;
                     </p>
                   )}
