@@ -137,7 +137,7 @@ async function synthesizeWithGeminiTts(
   const voiceName = gender === 'female' ? 'Aoede' : 'Charon';
   const ai = new GoogleGenAI({ apiKey });
   const response = await ai.models.generateContent({
-    model: 'gemini-2.5-flash-preview-tts',
+    model: 'gemini-3.8-flash-lite-tts',
     contents: [{ parts: [{ text }] }],
     config: {
       responseModalities: ['AUDIO'],

@@ -18,17 +18,28 @@ import {
 
 const CANDIDATE_MODELS = [
   process.env.GEMINI_MODEL?.trim(),
-  'gemini-2.5-flash-lite',
-  'gemini-2.5-flash',
+  'gemini-flash-lite-latest',
+  'gemini-3.1-flash-lite-preview',
+  'gemini-3.1-flash-lite',
+  'gemini-3.5-flash-lite',
+  'gemini-3.5-flash',
+  'gemini-flash-latest',
   'gemini-3-flash-preview',
+  'gemma-4-26b-a4b-it',
+  'gemma-4-31b-it',
 ].filter((m): m is string => Boolean(m));
 
 const AUDIO_CANDIDATE_MODELS = [
   process.env.GEMINI_AUDIO_MODEL?.trim(),
-  'gemini-2.5-flash',
-  'gemini-2.5-flash-lite',
+  'gemini-3.5-flash',
+  'gemini-flash-latest',
+  'gemini-3.1-flash-lite-preview',
+  'gemini-3.5-flash-lite',
   'gemini-3-flash-preview',
 ].filter((m): m is string => Boolean(m));
+
+// 429 kota veya 404 veren modelleri geçici olarak atla (her istekte zaman kaybetme)
+const modelCooldownUntil = new Map<string, number>();
 
 export function normalizeCefrLevel(value?: unknown): CefrLevel {
   if (value === 'B2') return 'B2';
@@ -51,43 +62,51 @@ async function generateWithFallbackModel(
   }
 ) {
   let lastError: unknown;
-  const activeModels = [...(params.models || CANDIDATE_MODELS)];
+  const allModels = [...(params.models || CANDIDATE_MODELS)];
+  const now = Date.now();
+  const readyModels = allModels.filter(
+    (m) => (modelCooldownUntil.get(m) || 0) <= now
+  );
+  const activeModels = readyModels.length > 0 ? readyModels : allModels;
 
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    if (attempt > 0) {
-      await sleep(1200);
-    }
+  for (let i = 0; i < activeModels.length; i += 1) {
+    const model = activeModels[i];
+    try {
+      return await ai.models.generateContent({
+        model,
+        contents: params.contents as string,
+        config: {
+          systemInstruction: params.systemInstruction,
+          responseMimeType: 'application/json',
+          responseSchema: params.responseSchema,
+          temperature: params.temperature,
+        },
+      });
+    } catch (err) {
+      lastError = err;
+      const msg = err instanceof Error ? err.message : String(err);
+      const isNotFound =
+        msg.includes('404') ||
+        msg.includes('NOT_FOUND') ||
+        msg.includes('no longer available');
+      const isTransientOverload =
+        msg.includes('503') || msg.includes('UNAVAILABLE');
+      const isQuotaExhausted =
+        msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED');
 
-    for (let i = 0; i < activeModels.length; i += 1) {
-      const model = activeModels[i];
-      try {
-        return await ai.models.generateContent({
-          model,
-          contents: params.contents as string,
-          config: {
-            systemInstruction: params.systemInstruction,
-            responseMimeType: 'application/json',
-            responseSchema: params.responseSchema,
-            temperature: params.temperature,
-          },
-        });
-      } catch (err) {
-        lastError = err;
-        const msg = err instanceof Error ? err.message : String(err);
-        const isNotFound =
-          msg.includes('404') ||
-          msg.includes('NOT_FOUND') ||
-          msg.includes('no longer available');
-        const isTransientOverload =
-          msg.includes('503') || msg.includes('UNAVAILABLE');
-        const isQuotaExhausted =
-          msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED');
-
-        if (isNotFound || isTransientOverload || isQuotaExhausted) {
-          continue;
-        }
-        throw err;
+      if (isNotFound) {
+        modelCooldownUntil.set(model, Date.now() + 60 * 60 * 1000);
+        continue;
       }
+      if (isQuotaExhausted) {
+        modelCooldownUntil.set(model, Date.now() + 5 * 60 * 1000);
+        continue;
+      }
+      if (isTransientOverload) {
+        await sleep(400);
+        continue;
+      }
+      throw err;
     }
   }
 
