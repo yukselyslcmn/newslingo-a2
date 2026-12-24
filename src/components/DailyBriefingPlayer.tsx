@@ -149,7 +149,7 @@ export default function DailyBriefingPlayer({
       setSegmentProgress(0);
 
       speakText(seg.textEn, {
-        rate: 0.95,
+        rate: 1.0,
         onLoading: (l) => {
           if (sessionRef.current === token) setAudioLoading(l);
         },

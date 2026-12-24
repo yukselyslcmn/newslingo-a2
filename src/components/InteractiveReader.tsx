@@ -155,7 +155,7 @@ export default function InteractiveReader({
 
   const [showTitleTr, setShowTitleTr] = useState(false);
   const [showOriginal, setShowOriginal] = useState(false);
-  const [speechRate, setSpeechRate] = useState<PlaybackRate>(0.9);
+  const [speechRate, setSpeechRate] = useState<PlaybackRate>(1.0);
   const [accent, setAccent] = useState<VoiceAccent>('us');
   const [gender, setGender] = useState<VoiceGender>('male');
   const [volume, setVolume] = useState<number>(1);
@@ -179,7 +179,7 @@ export default function InteractiveReader({
   >([]);
   const activeModeTypeRef = useRef<'full' | 'paragraph' | null>(null);
   const activeStepRef = useRef(0);
-  const speechRateRef = useRef<PlaybackRate>(0.9);
+  const speechRateRef = useRef<PlaybackRate>(1.0);
   const accentRef = useRef<VoiceAccent>('us');
   const genderRef = useRef<VoiceGender>('male');
   const lastNonZeroVolumeRef = useRef<number>(0.8);
@@ -1423,7 +1423,7 @@ export default function InteractiveReader({
                         type="button"
                         onClick={() =>
                           speakText(gp.exampleEn, {
-                            rate: 0.9,
+                            rate: speechRateRef.current,
                             accent: accentRef.current,
                             gender: genderRef.current,
                           })
@@ -1490,7 +1490,7 @@ export default function InteractiveReader({
                             type="button"
                             onClick={() =>
                               speakText(vocab.word, {
-                                rate: 0.9,
+                                rate: speechRateRef.current,
                                 accent: accentRef.current,
                                 gender: genderRef.current,
                               })

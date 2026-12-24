@@ -372,7 +372,7 @@ function tryOfflineBrowserVoice(
   const utterance = new SpeechSynthesisUtterance(text);
   utterance.voice = preferred;
   utterance.lang = preferred.lang;
-  utterance.rate = options.rate ?? 0.95;
+  utterance.rate = options.rate ?? 1.0;
   utterance.volume = isPreferredMuted() ? 0 : getPreferredVolume();
 
   utterance.onstart = () => {
