@@ -22,7 +22,9 @@ import {
   Sparkles,
   Square,
   Type,
+  Volume1,
   Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import {
@@ -40,6 +42,8 @@ import {
 import {
   getPreferredAccent,
   getPreferredGender,
+  getPreferredVolume,
+  isPreferredMuted,
   isSpeechSynthesisSupported,
   pauseSpeaking,
   prefetchSpeech,
@@ -49,6 +53,8 @@ import {
   setActiveSpeechRate,
   setPreferredAccent,
   setPreferredGender,
+  setPreferredMuted,
+  setPreferredVolume,
   speakText,
   stopSpeaking,
 } from '@/lib/speech';
@@ -152,6 +158,8 @@ export default function InteractiveReader({
   const [speechRate, setSpeechRate] = useState<PlaybackRate>(0.9);
   const [accent, setAccent] = useState<VoiceAccent>('us');
   const [gender, setGender] = useState<VoiceGender>('male');
+  const [volume, setVolume] = useState<number>(1);
+  const [isMuted, setIsMuted] = useState<boolean>(false);
   const [fontSize, setFontSize] = useState<ReaderFontSize>('normal');
   const [paperTheme, setPaperTheme] = useState<ReaderPaperTheme>('light');
   const [speakingMode, setSpeakingMode] = useState<SpeakingMode>({
@@ -174,6 +182,7 @@ export default function InteractiveReader({
   const speechRateRef = useRef<PlaybackRate>(0.9);
   const accentRef = useRef<VoiceAccent>('us');
   const genderRef = useRef<VoiceGender>('male');
+  const lastNonZeroVolumeRef = useRef<number>(0.8);
 
   const paragraphSentences = useMemo(
     () => article.paragraphs.map((p) => splitIntoSentences(p.en)),
@@ -184,8 +193,15 @@ export default function InteractiveReader({
     setTtsSupported(isSpeechSynthesisSupported());
     const savedAccent = getPreferredAccent();
     const savedGender = getPreferredGender();
+    const savedVolume = getPreferredVolume();
+    const savedMuted = isPreferredMuted();
     setAccent(savedAccent);
     setGender(savedGender);
+    setVolume(savedVolume);
+    setIsMuted(savedMuted || savedVolume === 0);
+    if (savedVolume > 0) {
+      lastNonZeroVolumeRef.current = savedVolume;
+    }
     accentRef.current = savedAccent;
     genderRef.current = savedGender;
 
@@ -231,6 +247,40 @@ export default function InteractiveReader({
       handleStopAudio();
     }
   };
+
+  const handleChangeVolume = (nextVolume: number) => {
+    const clamped = Math.min(1, Math.max(0, nextVolume));
+    setVolume(clamped);
+    setPreferredVolume(clamped);
+    if (clamped === 0) {
+      setIsMuted(true);
+      setPreferredMuted(true);
+    } else {
+      lastNonZeroVolumeRef.current = clamped;
+      if (isMuted) {
+        setIsMuted(false);
+        setPreferredMuted(false);
+      }
+    }
+  };
+
+  const handleToggleMute = () => {
+    if (isMuted || volume === 0) {
+      const restored =
+        volume > 0 ? volume : lastNonZeroVolumeRef.current || 0.8;
+      setVolume(restored);
+      setIsMuted(false);
+      setPreferredVolume(restored);
+      setPreferredMuted(false);
+    } else {
+      lastNonZeroVolumeRef.current = volume > 0 ? volume : 0.8;
+      setIsMuted(true);
+      setPreferredMuted(true);
+    }
+  };
+
+  const effectiveVolume = isMuted ? 0 : volume;
+  const volumePercent = Math.round(effectiveVolume * 100);
 
   const cycleFontSize = () => {
     setFontSize((prev) =>
@@ -827,6 +877,40 @@ export default function InteractiveReader({
                     UK
                   </button>
                 </div>
+
+                {/* Haberi Dinle Ses Açma / Kapatma Barı */}
+                <div className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 px-2.5 py-1.5">
+                  <button
+                    type="button"
+                    onClick={handleToggleMute}
+                    title={effectiveVolume === 0 ? 'Sesi Aç' : 'Sesi Kapat'}
+                    aria-label={
+                      effectiveVolume === 0 ? 'Sesi Aç' : 'Sesi Kapat'
+                    }
+                    className="text-slate-200 transition-colors hover:text-white"
+                  >
+                    {effectiveVolume === 0 ? (
+                      <VolumeX className="h-4 w-4 text-rose-400" />
+                    ) : effectiveVolume < 0.5 ? (
+                      <Volume1 className="h-4 w-4 text-blue-300" />
+                    ) : (
+                      <Volume2 className="h-4 w-4 text-blue-300" />
+                    )}
+                  </button>
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={effectiveVolume}
+                    onChange={(e) => handleChangeVolume(Number(e.target.value))}
+                    aria-label="Haber ses seviyesi"
+                    className="h-1.5 w-16 cursor-pointer appearance-none rounded-full bg-white/25 accent-blue-400 sm:w-20"
+                  />
+                  <span className="w-8 text-right text-[11px] font-bold tabular-nums text-slate-300">
+                    %{volumePercent}
+                  </span>
+                </div>
               </div>
             </div>
 
@@ -1203,45 +1287,91 @@ export default function InteractiveReader({
                   )}
                 </div>
 
-                {/* Paragraf İçi İleri / Geri Sarma Çubuğu */}
+                {/* Paragraf İçi İleri / Geri Sarma + Ses Açma / Kapatma Çubuğu */}
                 {isParagraphActive && totalSteps > 0 && (
-                  <div className="mt-3 flex items-center gap-2 rounded-2xl border border-blue-200/70 bg-blue-50/70 px-3 py-2 dark:border-blue-500/30 dark:bg-blue-950/40">
-                    <button
-                      type="button"
-                      onClick={() => handleSkipSeconds(-5)}
-                      title="5 sn Geri Al / Önceki Cümle"
-                      aria-label="Geri Al"
-                      className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-white px-2 py-1 text-[11px] font-bold text-slate-700 shadow-sm hover:bg-slate-100 dark:bg-slate-800 dark:text-slate-200"
-                    >
-                      <RotateCcw className="h-3 w-3" />
-                      <span>-5s</span>
-                    </button>
+                  <div className="mt-3 space-y-2 rounded-2xl border border-blue-200/70 bg-blue-50/70 px-3 py-2.5 dark:border-blue-500/30 dark:bg-blue-950/40">
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleSkipSeconds(-5)}
+                        title="5 sn Geri Al / Önceki Cümle"
+                        aria-label="Geri Al"
+                        className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-white px-2 py-1 text-[11px] font-bold text-slate-700 shadow-sm hover:bg-slate-100 dark:bg-slate-800 dark:text-slate-200"
+                      >
+                        <RotateCcw className="h-3 w-3" />
+                        <span>-5s</span>
+                      </button>
 
-                    <input
-                      type="range"
-                      min={0}
-                      max={totalSteps}
-                      step={0.02}
-                      value={Math.min(totalSteps, activeStepIndex + stepProgress)}
-                      onChange={(e) => handleScrubTo(Number(e.target.value))}
-                      aria-label="Paragraf ses konumu"
-                      className="h-1.5 flex-1 cursor-pointer appearance-none rounded-full bg-blue-200 accent-blue-600 dark:bg-slate-700 dark:accent-blue-400"
-                    />
+                      <input
+                        type="range"
+                        min={0}
+                        max={totalSteps}
+                        step={0.02}
+                        value={Math.min(
+                          totalSteps,
+                          activeStepIndex + stepProgress
+                        )}
+                        onChange={(e) => handleScrubTo(Number(e.target.value))}
+                        aria-label="Paragraf ses konumu"
+                        className="h-1.5 flex-1 cursor-pointer appearance-none rounded-full bg-blue-200 accent-blue-600 dark:bg-slate-700 dark:accent-blue-400"
+                      />
 
-                    <button
-                      type="button"
-                      onClick={() => handleSkipSeconds(5)}
-                      title="5 sn İleri Sar / Sonraki Cümle"
-                      aria-label="İleri Sar"
-                      className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-white px-2 py-1 text-[11px] font-bold text-slate-700 shadow-sm hover:bg-slate-100 dark:bg-slate-800 dark:text-slate-200"
-                    >
-                      <span>+5s</span>
-                      <RotateCw className="h-3 w-3" />
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => handleSkipSeconds(5)}
+                        title="5 sn İleri Sar / Sonraki Cümle"
+                        aria-label="İleri Sar"
+                        className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-white px-2 py-1 text-[11px] font-bold text-slate-700 shadow-sm hover:bg-slate-100 dark:bg-slate-800 dark:text-slate-200"
+                      >
+                        <span>+5s</span>
+                        <RotateCw className="h-3 w-3" />
+                      </button>
 
-                    <span className="shrink-0 text-[11px] font-bold tabular-nums text-blue-700 dark:text-blue-300">
-                      {activeStepIndex + 1}/{totalSteps}
-                    </span>
+                      <span className="shrink-0 text-[11px] font-bold tabular-nums text-blue-700 dark:text-blue-300">
+                        {activeStepIndex + 1}/{totalSteps}
+                      </span>
+                    </div>
+
+                    {/* Paragraf Ses Açma / Kapatma Barı */}
+                    <div className="flex items-center gap-2 border-t border-blue-200/60 pt-2 dark:border-blue-500/20">
+                      <button
+                        type="button"
+                        onClick={handleToggleMute}
+                        title={
+                          effectiveVolume === 0 ? 'Sesi Aç' : 'Sesi Kapat'
+                        }
+                        aria-label={
+                          effectiveVolume === 0 ? 'Sesi Aç' : 'Sesi Kapat'
+                        }
+                        className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-white px-2 py-1 text-[11px] font-bold text-slate-700 shadow-sm hover:bg-slate-100 dark:bg-slate-800 dark:text-slate-200"
+                      >
+                        {effectiveVolume === 0 ? (
+                          <VolumeX className="h-3.5 w-3.5 text-rose-500" />
+                        ) : effectiveVolume < 0.5 ? (
+                          <Volume1 className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+                        ) : (
+                          <Volume2 className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+                        )}
+                        <span>{effectiveVolume === 0 ? 'Sessiz' : 'Ses'}</span>
+                      </button>
+
+                      <input
+                        type="range"
+                        min={0}
+                        max={1}
+                        step={0.05}
+                        value={effectiveVolume}
+                        onChange={(e) =>
+                          handleChangeVolume(Number(e.target.value))
+                        }
+                        aria-label="Paragraf ses seviyesi"
+                        className="h-1.5 flex-1 cursor-pointer appearance-none rounded-full bg-blue-200 accent-blue-600 sm:max-w-[180px] dark:bg-slate-700 dark:accent-blue-400"
+                      />
+
+                      <span className="w-9 text-right text-[11px] font-bold tabular-nums text-blue-700 dark:text-blue-300">
+                        %{volumePercent}
+                      </span>
+                    </div>
                   </div>
                 )}
 

@@ -22,6 +22,8 @@ export interface SpeakOptions {
 
 const ACCENT_STORAGE_KEY = 'newslingo_voice_accent';
 const GENDER_STORAGE_KEY = 'newslingo_voice_gender';
+const VOLUME_STORAGE_KEY = 'newslingo_voice_volume';
+const MUTED_STORAGE_KEY = 'newslingo_voice_muted';
 
 export function getPreferredAccent(): VoiceAccent {
   if (typeof window === 'undefined') return 'us';
@@ -58,6 +60,59 @@ export function setPreferredGender(gender: VoiceGender): void {
   if (typeof window === 'undefined') return;
   try {
     window.localStorage.setItem(GENDER_STORAGE_KEY, gender);
+  } catch {
+    // sessizce geç
+  }
+}
+
+export function getPreferredVolume(): number {
+  if (typeof window === 'undefined') return 1;
+  try {
+    const raw = window.localStorage.getItem(VOLUME_STORAGE_KEY);
+    if (raw === null) return 1;
+    const num = Number(raw);
+    if (!Number.isFinite(num)) return 1;
+    return Math.min(1, Math.max(0, num));
+  } catch {
+    return 1;
+  }
+}
+
+export function setPreferredVolume(volume: number): void {
+  const clamped = Math.min(1, Math.max(0, Number.isFinite(volume) ? volume : 1));
+  if (activeAudio) {
+    activeAudio.volume = clamped;
+    if (clamped > 0 && activeAudio.muted) {
+      activeAudio.muted = false;
+    }
+  }
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(VOLUME_STORAGE_KEY, String(clamped));
+    if (clamped > 0) {
+      window.localStorage.setItem(MUTED_STORAGE_KEY, '0');
+    }
+  } catch {
+    // sessizce geç
+  }
+}
+
+export function isPreferredMuted(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.localStorage.getItem(MUTED_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function setPreferredMuted(muted: boolean): void {
+  if (activeAudio) {
+    activeAudio.muted = muted;
+  }
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(MUTED_STORAGE_KEY, muted ? '1' : '0');
   } catch {
     // sessizce geç
   }
@@ -318,6 +373,7 @@ function tryOfflineBrowserVoice(
   utterance.voice = preferred;
   utterance.lang = preferred.lang;
   utterance.rate = options.rate ?? 0.95;
+  utterance.volume = isPreferredMuted() ? 0 : getPreferredVolume();
 
   utterance.onstart = () => {
     if (token !== activePlaybackToken) return;
@@ -362,6 +418,8 @@ export function speakText(text: string, options: SpeakOptions = {}): void {
       const audio = new Audio(blobUrl);
       const rate = options.rate ?? 1.0;
       audio.playbackRate = rate;
+      audio.volume = getPreferredVolume();
+      audio.muted = isPreferredMuted();
 
       const pitchSafeAudio = audio as HTMLAudioElement & {
         preservesPitch?: boolean;
