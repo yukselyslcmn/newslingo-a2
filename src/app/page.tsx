@@ -353,57 +353,20 @@ export default function HomePage() {
       </section>
 
       {/* 2. Kategori, Arama & 10 Global Kaynak Filtre Çubuğu (Seçenek 7 Google News) */}
-      <section className="nl-card space-y-3 p-3.5 sm:px-5">
-        <div className="flex flex-col justify-between gap-3 md:flex-row md:items-center">
-          <div
-            role="tablist"
-            aria-label="Haber Kategorileri"
-            className="no-scrollbar flex flex-1 items-center gap-1 overflow-x-auto"
-          >
-            {CATEGORIES.map((cat) => {
-              const Icon = cat.icon;
-              const active = selectedCategory === cat.id;
-              return (
-                <button
-                  key={cat.id}
-                  role="tab"
-                  aria-selected={active}
-                  type="button"
-                  onClick={() => setSelectedCategory(cat.id)}
-                  className={`inline-flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-bold transition-colors sm:text-[13px] ${
-                    active
-                      ? 'border-[#1A73E8] text-[#1A73E8] dark:border-teal-400 dark:text-teal-300'
-                      : 'border-transparent text-slate-600 hover:text-slate-900 dark:text-[#93A5B1] dark:hover:text-white'
-                  }`}
-                >
-                  <Icon className="h-3.5 w-3.5" />
-                  <span>{cat.label}</span>
-                </button>
-              );
-            })}
-
-            <button
-              role="tab"
-              aria-selected={selectedCategory === 'bookmarks'}
-              type="button"
-              onClick={() => setSelectedCategory('bookmarks')}
-              className={`inline-flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-bold transition-colors sm:text-[13px] ${
-                selectedCategory === 'bookmarks'
-                  ? 'border-amber-500 text-amber-700 dark:text-amber-300'
-                  : 'border-transparent text-slate-600 hover:text-slate-900 dark:text-[#93A5B1] dark:hover:text-white'
-              }`}
-            >
-              <Bookmark
-                className={`h-3.5 w-3.5 ${
-                  selectedCategory === 'bookmarks' ? 'fill-current' : ''
-                }`}
-              />
-              <span>Sonra Oku ({bookmarks.length})</span>
-            </button>
+      <section className="nl-card space-y-3 p-3.5 sm:px-5 sm:py-4">
+        {/* Üst Satır: Konu Başlığı + Arama + Yenile */}
+        <div className="flex flex-col justify-between gap-2.5 sm:flex-row sm:items-center">
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-extrabold uppercase tracking-wider text-slate-500 dark:text-[#93A5B1]">
+              Haber Konuları
+            </span>
+            <span className="rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-600 dark:bg-[#1F282D] dark:text-[#93A5B1]">
+              {CATEGORIES.length} Kategori
+            </span>
           </div>
 
           <div className="flex items-center gap-2">
-            <div className="relative flex-1 md:w-56">
+            <div className="relative flex-1 sm:w-64">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
               <input
                 type="search"
@@ -441,10 +404,58 @@ export default function HomePage() {
           </div>
         </div>
 
+        {/* Tüm 13 Kategori + Sonra Oku (PC ve Mobilde Tamamı Tek Bakışta Görünür) */}
+        <div
+          role="tablist"
+          aria-label="Haber Kategorileri"
+          className="flex flex-wrap items-center gap-1.5"
+        >
+          {CATEGORIES.map((cat) => {
+            const Icon = cat.icon;
+            const active = selectedCategory === cat.id;
+            return (
+              <button
+                key={cat.id}
+                role="tab"
+                aria-selected={active}
+                type="button"
+                onClick={() => setSelectedCategory(cat.id)}
+                className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11px] font-bold transition-all sm:px-3 sm:text-xs ${
+                  active
+                    ? 'border-[#1A73E8] bg-[#1A73E8] text-white shadow-sm dark:border-teal-500 dark:bg-teal-500 dark:text-slate-950'
+                    : 'border-slate-200 bg-slate-50/80 text-slate-700 hover:border-slate-300 hover:bg-white hover:text-slate-950 dark:border-[#2B373E] dark:bg-[#1F282D] dark:text-[#ECF2F5] dark:hover:border-teal-500/40'
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5 shrink-0" />
+                <span>{cat.label}</span>
+              </button>
+            );
+          })}
+
+          <button
+            role="tab"
+            aria-selected={selectedCategory === 'bookmarks'}
+            type="button"
+            onClick={() => setSelectedCategory('bookmarks')}
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11px] font-bold transition-all sm:px-3 sm:text-xs ${
+              selectedCategory === 'bookmarks'
+                ? 'border-amber-500 bg-amber-500 text-slate-950 shadow-sm'
+                : 'border-amber-200/80 bg-amber-50/70 text-amber-800 hover:border-amber-300 hover:bg-amber-50 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300'
+            }`}
+          >
+            <Bookmark
+              className={`h-3.5 w-3.5 shrink-0 ${
+                selectedCategory === 'bookmarks' ? 'fill-current' : ''
+              }`}
+            />
+            <span>Sonra Oku ({bookmarks.length})</span>
+          </button>
+        </div>
+
         {/* 10 Global Kaynak Tek Tık Filtre Şeridi */}
         {!loading && !error && sourceCounts.length > 0 && (
           <div className="space-y-2 border-t border-slate-100 pt-2.5 dark:border-[#2B373E]">
-            <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5">
+            <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5 md:flex-wrap md:overflow-visible">
               <button
                 type="button"
                 onClick={() => setSelectedSource('ALL')}
