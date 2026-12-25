@@ -32,7 +32,7 @@ create index if not exists idx_saved_words_user_next_review
 -- 1b. Ortak Haber Önbelleği (cached_articles - yalnızca herkese açık RSS haberleri)
 create table if not exists public.cached_articles (
   article_id text not null,
-  level text not null check (level in ('A2', 'B1', 'B2')),
+  level text not null check (level in ('A1', 'A2', 'B1', 'B2', 'C1', 'C2')),
   source text not null default '',
   payload jsonb not null,
   created_at timestamptz not null default now(),
@@ -69,7 +69,7 @@ begin
   if p_article_id is null or p_article_id !~ '^[a-f0-9]{12}$' then
     raise exception 'Invalid public RSS article_id';
   end if;
-  if p_level not in ('A2', 'B1', 'B2') then
+  if p_level not in ('A1', 'A2', 'B1', 'B2', 'C1', 'C2') then
     raise exception 'Invalid CEFR level';
   end if;
   if p_payload is null or not (p_payload ? 'paragraphs') or pg_column_size(p_payload) > 65536 then

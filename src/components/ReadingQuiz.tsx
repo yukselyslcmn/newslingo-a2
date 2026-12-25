@@ -62,7 +62,7 @@ export default function ReadingQuiz({ article }: ReadingQuizProps) {
   return (
     <section
       id="reading-quiz"
-      className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-sm sm:p-7 dark:border-slate-800 dark:bg-slate-900"
+      className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-sm sm:p-7 dark:border-[#2B373E] dark:bg-[#181F23]"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
@@ -97,7 +97,7 @@ export default function ReadingQuiz({ article }: ReadingQuizProps) {
           return (
             <div
               key={qIdx}
-              className="rounded-2xl border border-slate-200/80 bg-slate-50/70 p-4 sm:p-5 dark:border-slate-800 dark:bg-slate-800/50"
+              className="rounded-2xl border border-slate-200/80 bg-slate-50/70 p-4 sm:p-5 dark:border-[#2B373E] dark:bg-[#1F282D]"
             >
               <div className="flex items-start gap-2.5">
                 <span className="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-blue-600 text-xs font-extrabold text-white">
@@ -132,7 +132,7 @@ export default function ReadingQuiz({ article }: ReadingQuizProps) {
                         'border-rose-400 bg-rose-50 text-rose-900 dark:border-rose-500/60 dark:bg-rose-500/20 dark:text-rose-200';
                     } else {
                       btnClass =
-                        'border-slate-200/60 bg-white/50 text-slate-400 dark:border-slate-800 dark:bg-slate-900/40 dark:text-slate-500';
+                        'border-slate-200/60 bg-white/50 text-slate-400 dark:border-[#2B373E] dark:bg-[#181F23]/40 dark:text-slate-500';
                     }
                   }
 

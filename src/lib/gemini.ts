@@ -41,9 +41,15 @@ const AUDIO_CANDIDATE_MODELS = [
 // 429 kota veya 404 veren modelleri geçici olarak atla (her istekte zaman kaybetme)
 const modelCooldownUntil = new Map<string, number>();
 
+const VALID_CEFR_LEVELS = new Set<CefrLevel>(['A1', 'A2', 'B1', 'B2', 'C1', 'C2']);
+
 export function normalizeCefrLevel(value?: unknown): CefrLevel {
-  if (value === 'B2') return 'B2';
-  if (value === 'B1') return 'B1';
+  if (typeof value === 'string') {
+    const upper = value.trim().toUpperCase() as CefrLevel;
+    if (VALID_CEFR_LEVELS.has(upper)) {
+      return upper;
+    }
+  }
   return 'A2';
 }
 
@@ -535,7 +541,27 @@ export async function simplifyArticleWithGemini(
   const ai = new GoogleGenAI({ apiKey });
 
   let levelGuidelines: string;
-  if (level === 'B2') {
+  if (level === 'C2') {
+    levelGuidelines = `Rewrite the provided English news article into authoritative, publication-grade CEFR C2 (Proficiency / Mastery) journalistic prose (similar to The Economist or The New York Times):
+1. Write 4 cohesive, nuanced paragraphs (total around 320-400 words).
+2. Employ sophisticated, low-frequency lexical precision, idiomatic nuance, varied syntax (inversion, cleft sentences, participial clauses, subtle hedging, rhetorical balance) while staying completely clear and readable.
+3. Preserve every factual detail, policy implication, and systemic nuance from the source without inventing facts.
+4. Provide polished, idiomatic Turkish translations for the C2 headline and every paragraph.
+5. Select 5 high-value C2-level words, idiomatic expressions, or collocations appearing in your text, with exact contextual Turkish meanings and refined C2 example sentences.
+6. Provide 4 articulate C2 sentences (14-22 words each) from your text for speaking/shadowing practice, and a critical-thinking C2 writing prompt (asking for a nuanced 4-6 sentence analytical response).
+7. Generate 3 inference- and detail-based multiple-choice reading comprehension questions ("quiz") based strictly on the rewritten text, each with 4 concise English options, a 0-based "correctIndex", and a clear Turkish "explanationTr".
+8. Extract 3 advanced C2 grammar, stylistic, or collocation structures ("grammarPoints") from your text with Turkish explanations, and 3 listening fill-in-the-blank exercises ("clozeExercises") where one key word is replaced with "___".`;
+  } else if (level === 'C1') {
+    levelGuidelines = `Rewrite the provided English news article into fluent, sophisticated CEFR C1 (Advanced) journalistic English:
+1. Write 3 to 4 well-structured paragraphs (total around 280-350 words).
+2. Use advanced CEFR C1 vocabulary, natural academic/journalistic collocations, complex subordination, passive constructions, modals of deduction, and cohesive discourse markers ("nonetheless", "albeit", "in light of", "whereas", "consequently").
+3. Preserve nuance, cause-and-effect, and institutional context faithfully without inventing facts.
+4. Provide accurate, fluent Turkish translations for the C1 headline and every paragraph.
+5. Select 5 valuable C1-level words or collocations appearing in your text, with contextual Turkish meanings and strong C1 example sentences.
+6. Provide 4 natural C1 sentences (12-20 words each) from your text for speaking practice, and an analytical C1 writing prompt (asking for a 4-5 sentence summary and evaluation).
+7. Generate 3 multiple-choice reading comprehension questions ("quiz") based strictly on the rewritten text, each with 4 concise English options, a 0-based "correctIndex", and a clear Turkish "explanationTr".
+8. Extract 3 useful C1 grammar patterns or advanced expressions ("grammarPoints") from your text with Turkish explanations, and 3 listening fill-in-the-blank exercises ("clozeExercises") where one key word is replaced with "___".`;
+  } else if (level === 'B2') {
     levelGuidelines = `Rewrite the provided English news article into articulate, engaging CEFR B2 (Upper-Intermediate) English:
 1. Write 3 to 4 well-developed paragraphs (total around 230-290 words).
 2. Use rich CEFR B2 vocabulary, natural collocations, varied sentence structures (passive voice where natural, non-defining relative clauses, conditionals, participles, discourse markers such as "nevertheless", "consequently", "meanwhile", "in contrast", "despite").
@@ -556,6 +582,17 @@ export async function simplifyArticleWithGemini(
 7. Provide 4 clear B1 sentences (9-16 words each) from your text for speaking practice, and an engaging B1 writing prompt (asking for a 3-4 sentence summary and opinion).
 8. Generate 3 multiple-choice reading comprehension questions ("quiz") based strictly on the rewritten text, each with 4 concise English options, a 0-based "correctIndex", and a clear Turkish "explanationTr".
 9. Extract 3 useful B1 grammar patterns or collocations ("grammarPoints") from your text with Turkish explanations, and 3 listening fill-in-the-blank exercises ("clozeExercises") where one key word in a sentence is replaced with "___".`;
+  } else if (level === 'A1') {
+    levelGuidelines = `Rewrite the provided news article into very simple, beginner-friendly CEFR A1 (Beginner) English:
+1. Write 3 short, easy paragraphs (total around 90-120 words).
+2. Use ONLY high-frequency everyday A1 words and very short, direct sentences (5-9 words per sentence). Stick primarily to Present Simple, basic Past Simple, and "be / can / have", with simple connectors ("and", "but", "because").
+3. Completely avoid passive voice, idioms, phrasal verbs, and complex clauses. Keep facts concrete and crystal clear.
+4. Stay strictly faithful to the facts in the provided headline and text. Do not invent names, numbers, or events.
+5. Provide accurate, natural Turkish translations for the A1 headline and every paragraph.
+6. Select 5 essential beginner A1 vocabulary words that actually appear in your A1 text, with clear Turkish meanings and very short A1 example sentences.
+7. Provide 4 very short, easy sentences (5-9 words each) from your A1 text for speaking practice, and a gentle A1 writing prompt (asking for 1-2 simple sentences).
+8. Generate 3 straightforward multiple-choice reading comprehension questions ("quiz") based strictly on your A1 text, each with 4 very short options, a 0-based "correctIndex", and a simple Turkish "explanationTr".
+9. Extract 3 foundational A1 grammar patterns ("grammarPoints") from your text with very clear Turkish explanations, and 3 easy listening fill-in-the-blank exercises ("clozeExercises") where one simple key word is replaced with "___".`;
   } else {
     levelGuidelines = `Rewrite the provided news article into clear, engaging CEFR A2 (Pre-Intermediate) English:
 1. Write 3 to 4 short paragraphs (total around 120-160 words).
@@ -874,8 +911,15 @@ export async function lookupWordWithGemini(input: {
   }
 
   const ai = new GoogleGenAI({ apiKey });
-  const defLevel =
-    level === 'B2' ? 'B1-B2' : level === 'B1' ? 'A2-B1' : 'A1-A2';
+  const defLevelMap: Record<CefrLevel, string> = {
+    A1: 'very simple A1',
+    A2: 'A1-A2',
+    B1: 'A2-B1',
+    B2: 'B1-B2',
+    C1: 'B2-C1',
+    C2: 'C1-C2',
+  };
+  const defLevel = defLevelMap[level];
 
   const systemInstruction = `You are a bilingual English-Turkish dictionary and phrase tutor for CEFR ${level} learners.
 Given an English word OR multi-word phrase/idiom/phrasal verb and the exact sentence where it appears:
@@ -982,8 +1026,15 @@ export async function evaluateWritingWithGemini(input: {
   }
 
   const ai = new GoogleGenAI({ apiKey });
-  const nextBridge =
-    level === 'B2' ? 'B2-C1' : level === 'B1' ? 'B1-B2' : 'A2-B1';
+  const nextBridgeMap: Record<CefrLevel, string> = {
+    A1: 'A1-A2',
+    A2: 'A2-B1',
+    B1: 'B1-B2',
+    B2: 'B2-C1',
+    C1: 'C1-C2',
+    C2: 'refined native-level C2',
+  };
+  const nextBridge = nextBridgeMap[level];
 
   const systemInstruction = `You are a supportive, encouraging ESL writing coach for Turkish-speaking CEFR ${level} English learners.
 Evaluate the learner's summary or opinion about the provided news article:

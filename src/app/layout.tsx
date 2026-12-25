@@ -1,25 +1,35 @@
 import type { Metadata, Viewport } from 'next';
-import { Inter, Plus_Jakarta_Sans } from 'next/font/google';
+import {
+  JetBrains_Mono,
+  Newsreader,
+  Plus_Jakarta_Sans,
+} from 'next/font/google';
 import './globals.css';
 import Navbar from '@/components/Navbar';
 import ServiceWorkerRegister from '@/components/ServiceWorkerRegister';
 
-const inter = Inter({
+const plusJakartaSans = Plus_Jakarta_Sans({
   subsets: ['latin', 'latin-ext'],
   display: 'swap',
   variable: '--font-body',
 });
 
-const plusJakartaSans = Plus_Jakarta_Sans({
+const newsreader = Newsreader({
   subsets: ['latin', 'latin-ext'],
   display: 'swap',
-  variable: '--font-heading',
+  variable: '--font-serif',
+});
+
+const jetbrainsMono = JetBrains_Mono({
+  subsets: ['latin', 'latin-ext'],
+  display: 'swap',
+  variable: '--font-mono',
 });
 
 export const metadata: Metadata = {
-  title: 'NewsLingo — Haberlerle A2/B1/B2 İngilizce Geliştir',
+  title: 'NewsLingo — Haberlerle A1–C2 İngilizce Geliştir',
   description:
-    'Dünyanın en iyi 10 İngilizce haber kaynağından güncel haberleri CEFR A2, B1 ve B2 seviyesinde okuyun, sesli dinleyin, quiz çözün, özet yazın ve AI telaffuz koçu ile konuşma pratiği yapın.',
+    'Dünyanın en iyi 10 İngilizce haber kaynağından güncel haberleri CEFR A1, A2, B1, B2, C1 ve C2 seviyelerinde okuyun, sesli dinleyin, quiz çözün, özet yazın ve AI telaffuz koçu ile konuşma pratiği yapın.',
   manifest: '/manifest.json',
   appleWebApp: {
     capable: true,
@@ -33,7 +43,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: '#2563eb',
+  themeColor: '#0F1D36',
   width: 'device-width',
   initialScale: 1,
 };
@@ -49,15 +59,15 @@ export default function RootLayout({
     <html
       lang="tr"
       suppressHydrationWarning
-      className={`${inter.variable} ${plusJakartaSans.variable}`}
+      className={`${plusJakartaSans.variable} ${newsreader.variable} ${jetbrainsMono.variable}`}
     >
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
-      <body className={`${inter.className} min-h-screen`}>
+      <body className={`${plusJakartaSans.className} min-h-screen`}>
         <ServiceWorkerRegister />
         <Navbar />
-        <main className="mx-auto max-w-5xl px-4 pb-24 pt-6 sm:px-6 sm:pb-16 sm:pt-8">
+        <main className="mx-auto max-w-6xl px-4 pb-28 pt-5 sm:px-6 md:pb-16 md:pt-6">
           {children}
         </main>
       </body>

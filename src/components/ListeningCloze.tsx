@@ -102,7 +102,7 @@ export default function ListeningCloze({ article }: ListeningClozeProps) {
   return (
     <section
       id="listening-cloze"
-      className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-sm sm:p-7 dark:border-slate-800 dark:bg-slate-900"
+      className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-sm sm:p-7 dark:border-[#2B373E] dark:bg-[#181F23]"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
@@ -155,7 +155,7 @@ export default function ListeningCloze({ article }: ListeningClozeProps) {
           return (
             <div
               key={idx}
-              className="rounded-2xl border border-slate-200/80 bg-slate-50/70 p-4 sm:p-5 dark:border-slate-800 dark:bg-slate-800/50"
+              className="rounded-2xl border border-slate-200/80 bg-slate-50/70 p-4 sm:p-5 dark:border-[#2B373E] dark:bg-[#1F282D]"
             >
               {/* Dinleme Butonları */}
               <div className="flex flex-wrap items-center justify-between gap-2">

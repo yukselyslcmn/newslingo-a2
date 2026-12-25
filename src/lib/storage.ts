@@ -1,4 +1,6 @@
 import {
+  ArticleReadingProgress,
+  CEFR_LEVELS,
   CefrLevel,
   DailyProgress,
   DailyStatsEntry,
@@ -29,6 +31,9 @@ const STREAK_DATA_KEY = 'newslingo_streak_data';
 const ARTICLE_STEPS_PREFIX = 'newslingo_steps_';
 const WRITING_DRAFT_PREFIX = 'newslingo_writing_';
 const CEFR_LEVEL_KEY = 'newslingo_cefr_level';
+const READING_PROGRESS_KEY = 'newslingo_reading_progress';
+const LEVEL_READ_COUNTS_KEY = 'newslingo_level_read_counts';
+const READER_PREFS_KEY = 'newslingo_reader_prefs';
 
 export const VOCAB_UPDATED_EVENT = 'newslingo-vocab-updated';
 export const ROUTINE_UPDATED_EVENT = 'newslingo-routine-updated';
@@ -36,6 +41,7 @@ export const LEVEL_UPDATED_EVENT = 'newslingo-level-updated';
 export const CUSTOM_ARTICLES_UPDATED_EVENT = 'newslingo-custom-updated';
 export const BOOKMARKS_UPDATED_EVENT = 'newslingo-bookmarks-updated';
 export const READ_HISTORY_UPDATED_EVENT = 'newslingo-read-history-updated';
+export const READING_PROGRESS_UPDATED_EVENT = 'newslingo-reading-progress-updated';
 export const STATS_UPDATED_EVENT = 'newslingo-stats-updated';
 export const MISTAKES_UPDATED_EVENT = 'newslingo-mistakes-updated';
 export const THEME_UPDATED_EVENT = 'newslingo-theme-updated';
@@ -119,14 +125,17 @@ export function togglePreferredTheme(): AppTheme {
   return next;
 }
 
-/* ---------------- CEFR Seviye Seçimi (A2 / B1 / B2) ---------------- */
+/* ---------------- CEFR Seviye Seçimi (A1 / A2 / B1 / B2 / C1 / C2) ---------------- */
+
+export function isCefrLevel(val: unknown): val is CefrLevel {
+  return typeof val === 'string' && CEFR_LEVELS.includes(val as CefrLevel);
+}
 
 export function getPreferredLevel(): CefrLevel {
   if (!isBrowser()) return 'A2';
   try {
     const val = window.localStorage.getItem(CEFR_LEVEL_KEY);
-    if (val === 'B2') return 'B2';
-    if (val === 'B1') return 'B1';
+    if (isCefrLevel(val)) return val;
     return 'A2';
   } catch {
     return 'A2';
@@ -136,8 +145,172 @@ export function getPreferredLevel(): CefrLevel {
 export function setPreferredLevel(level: CefrLevel): void {
   if (!isBrowser()) return;
   try {
-    window.localStorage.setItem(CEFR_LEVEL_KEY, level);
-    dispatchBrowserEvent(LEVEL_UPDATED_EVENT, level);
+    const safeLevel: CefrLevel = isCefrLevel(level) ? level : 'A2';
+    window.localStorage.setItem(CEFR_LEVEL_KEY, safeLevel);
+    dispatchBrowserEvent(LEVEL_UPDATED_EVENT, safeLevel);
+  } catch {
+    // sessizce geç
+  }
+}
+
+/* ---------------- Okuma İlerleme Çubuğu (%0-100), Seviye Dağılımı & Okuma Tercihleri ---------------- */
+
+export function getAllRawNewsItems(): RawNewsItem[] {
+  if (!isBrowser()) return [];
+  try {
+    const raw = window.localStorage.getItem(RAW_ARTICLES_KEY);
+    const list: RawNewsItem[] = raw ? Object.values(JSON.parse(raw)) : [];
+    const seen = new Set<string>();
+    const merged: RawNewsItem[] = [];
+    for (const item of [...getCustomArticles(), ...getBookmarkedArticles(), ...list]) {
+      if (item?.id && !seen.has(item.id)) {
+        seen.add(item.id);
+        merged.push(item);
+      }
+    }
+    return merged;
+  } catch {
+    return [];
+  }
+}
+
+export function getArticleProgressMap(): Record<string, ArticleReadingProgress> {
+  if (!isBrowser()) return {};
+  try {
+    const raw = window.localStorage.getItem(READING_PROGRESS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, ArticleReadingProgress>;
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+export function getArticleReadingProgress(articleId: string): number {
+  if (!articleId) return 0;
+  const hit = getArticleProgressMap()[articleId];
+  return hit ? Math.min(100, Math.max(0, Math.round(hit.percent))) : 0;
+}
+
+export function setArticleReadingProgress(
+  articleId: string,
+  percent: number,
+  level: CefrLevel = getPreferredLevel()
+): void {
+  if (!isBrowser() || !articleId) return;
+  const clamped = Math.min(100, Math.max(0, Math.round(percent)));
+  try {
+    const map = getArticleProgressMap();
+    const prev = map[articleId]?.percent || 0;
+    const nextPercent = Math.max(prev, clamped);
+    map[articleId] = {
+      articleId,
+      percent: nextPercent,
+      level: isCefrLevel(level) ? level : 'A2',
+      updatedAt: new Date().toISOString(),
+    };
+    const entries = Object.entries(map)
+      .sort((a, b) => Date.parse(b[1].updatedAt) - Date.parse(a[1].updatedAt))
+      .slice(0, 120);
+    window.localStorage.setItem(
+      READING_PROGRESS_KEY,
+      JSON.stringify(Object.fromEntries(entries))
+    );
+    dispatchBrowserEvent(READING_PROGRESS_UPDATED_EVENT, { articleId, percent: nextPercent });
+  } catch {
+    // sessizce geç
+  }
+}
+
+export function getLastInProgressArticle(): {
+  item: RawNewsItem;
+  progress: ArticleReadingProgress;
+} | null {
+  if (!isBrowser()) return null;
+  const map = getArticleProgressMap();
+  const sorted = Object.values(map)
+    .filter((p) => p.percent >= 10 && p.percent < 95)
+    .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+
+  for (const progress of sorted) {
+    const item = getRawNewsItemById(progress.articleId);
+    if (item) {
+      return { item, progress };
+    }
+  }
+  return null;
+}
+
+export function getLevelReadCounts(): Record<CefrLevel, number> {
+  const empty: Record<CefrLevel, number> = {
+    A1: 0,
+    A2: 0,
+    B1: 0,
+    B2: 0,
+    C1: 0,
+    C2: 0,
+  };
+  if (!isBrowser()) return empty;
+  try {
+    const raw = window.localStorage.getItem(LEVEL_READ_COUNTS_KEY);
+    if (!raw) return empty;
+    const parsed = JSON.parse(raw) as Partial<Record<CefrLevel, number>>;
+    return {
+      A1: Number(parsed.A1) || 0,
+      A2: Number(parsed.A2) || 0,
+      B1: Number(parsed.B1) || 0,
+      B2: Number(parsed.B2) || 0,
+      C1: Number(parsed.C1) || 0,
+      C2: Number(parsed.C2) || 0,
+    };
+  } catch {
+    return empty;
+  }
+}
+
+export function recordLevelReadStat(level: CefrLevel): void {
+  if (!isBrowser() || !isCefrLevel(level)) return;
+  try {
+    const counts = getLevelReadCounts();
+    counts[level] = (counts[level] || 0) + 1;
+    window.localStorage.setItem(LEVEL_READ_COUNTS_KEY, JSON.stringify(counts));
+    dispatchBrowserEvent(STATS_UPDATED_EVENT);
+  } catch {
+    // sessizce geç
+  }
+}
+
+export interface ReaderPreferences {
+  fontSize: 'normal' | 'large' | 'xlarge';
+  paperTheme: 'light' | 'sepia';
+  focusMode: boolean;
+}
+
+export function getReaderPreferences(): ReaderPreferences {
+  if (!isBrowser()) {
+    return { fontSize: 'normal', paperTheme: 'light', focusMode: false };
+  }
+  try {
+    const raw = window.localStorage.getItem(READER_PREFS_KEY);
+    if (!raw) return { fontSize: 'normal', paperTheme: 'light', focusMode: false };
+    const parsed = JSON.parse(raw) as Partial<ReaderPreferences>;
+    return {
+      fontSize:
+        parsed.fontSize === 'large' || parsed.fontSize === 'xlarge'
+          ? parsed.fontSize
+          : 'normal',
+      paperTheme: parsed.paperTheme === 'sepia' ? 'sepia' : 'light',
+      focusMode: Boolean(parsed.focusMode),
+    };
+  } catch {
+    return { fontSize: 'normal', paperTheme: 'light', focusMode: false };
+  }
+}
+
+export function saveReaderPreferences(prefs: ReaderPreferences): void {
+  if (!isBrowser()) return;
+  try {
+    window.localStorage.setItem(READER_PREFS_KEY, JSON.stringify(prefs));
   } catch {
     // sessizce geç
   }
@@ -240,7 +413,7 @@ export function isArticleRead(id: string): boolean {
   return getReadArticleIds().includes(id);
 }
 
-export function markArticleAsRead(id: string): void {
+export function markArticleAsRead(id: string, level?: CefrLevel): void {
   if (!isBrowser() || !id) return;
   const list = getReadArticleIds();
   if (list.includes(id)) return;
@@ -249,6 +422,7 @@ export function markArticleAsRead(id: string): void {
     window.localStorage.setItem(READ_ARTICLES_KEY, JSON.stringify(updated));
     dispatchBrowserEvent(READ_HISTORY_UPDATED_EVENT);
     recordArticleReadStat();
+    recordLevelReadStat(level || getPreferredLevel());
   } catch {
     // sessizce geç
   }
@@ -290,12 +464,11 @@ export function removeCustomArticle(id: string): void {
   }
 }
 
-/* ---------------- Simplified Article Cache (A2, B1, B2) ---------------- */
+/* ---------------- Simplified Article Cache (A1–C2) ---------------- */
 
 function getArticleCacheKey(id: string, level: CefrLevel = 'A2'): string {
-  if (level === 'B2') return `${ARTICLE_CACHE_PREFIX}${id}_B2`;
-  if (level === 'B1') return `${ARTICLE_CACHE_PREFIX}${id}_B1`;
-  return `${ARTICLE_CACHE_PREFIX}${id}`;
+  if (level === 'A2') return `${ARTICLE_CACHE_PREFIX}${id}`;
+  return `${ARTICLE_CACHE_PREFIX}${id}_${level}`;
 }
 
 export function getCachedSimplifiedArticle(
@@ -304,7 +477,8 @@ export function getCachedSimplifiedArticle(
 ): SimplifiedArticle | null {
   if (!isBrowser() || !id) return null;
   try {
-    const raw = window.localStorage.getItem(getArticleCacheKey(id, level));
+    const safeLevel: CefrLevel = isCefrLevel(level) ? level : 'A2';
+    const raw = window.localStorage.getItem(getArticleCacheKey(id, safeLevel));
     if (!raw) return null;
     const parsed = JSON.parse(raw) as SimplifiedArticle;
     if (parsed.isDemoFallback) {
@@ -319,7 +493,7 @@ export function getCachedSimplifiedArticle(
     ) {
       return null;
     }
-    return { ...parsed, level: parsed.level || level };
+    return { ...parsed, level: isCefrLevel(parsed.level) ? parsed.level : safeLevel };
   } catch {
     return null;
   }
@@ -327,8 +501,7 @@ export function getCachedSimplifiedArticle(
 
 export function setCachedSimplifiedArticle(article: SimplifiedArticle): void {
   if (!isBrowser() || !article?.id || article.isDemoFallback) return;
-  const level: CefrLevel =
-    article.level === 'B2' ? 'B2' : article.level === 'B1' ? 'B1' : 'A2';
+  const level: CefrLevel = isCefrLevel(article.level) ? article.level : 'A2';
   try {
     window.localStorage.setItem(
       getArticleCacheKey(article.id, level),

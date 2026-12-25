@@ -19,6 +19,8 @@ import {
   Sparkles,
 } from 'lucide-react';
 import {
+  CEFR_LEVEL_META,
+  CEFR_LEVELS,
   CefrLevel,
   RawNewsItem,
   RoutineStepsState,
@@ -30,9 +32,11 @@ import {
   getPreferredLevel,
   getRawNewsItemById,
   LEVEL_UPDATED_EVENT,
+  markArticleAsRead,
   markRoutineStepCompleted,
   ROUTINE_UPDATED_EVENT,
   saveRawNewsItems,
+  setArticleReadingProgress,
   setCachedSimplifiedArticle,
   setPreferredLevel,
   VOCAB_UPDATED_EVENT,
@@ -58,6 +62,7 @@ export default function ArticlePage() {
   const [article, setArticle] = useState<SimplifiedArticle | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
+  const [scrollProgress, setScrollProgress] = useState<number>(12);
   const [steps, setSteps] = useState<RoutineStepsState>({
     read: false,
     vocab: false,
@@ -96,13 +101,40 @@ export default function ArticlePage() {
     };
   }, [syncSteps]);
 
+  // Okuma ilerleme çubuğu takibi (#9)
+  useEffect(() => {
+    if (!article || loading) return;
+    setArticleReadingProgress(article.id, 15, level);
+
+    let rafId = 0;
+    const onScroll = () => {
+      if (rafId) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = 0;
+        const doc = document.documentElement;
+        const maxScroll = Math.max(1, doc.scrollHeight - window.innerHeight);
+        const rawPct = Math.round((window.scrollY / maxScroll) * 100);
+        const pct = Math.min(100, Math.max(12, rawPct));
+        setScrollProgress(pct);
+        setArticleReadingProgress(article.id, pct, level);
+      });
+    };
+
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
+  }, [article, loading, level]);
+
   useEffect(() => {
     if (!article || loading) return;
     const timer = window.setTimeout(() => {
+      markArticleAsRead(article.id, level);
       markRoutineStepCompleted('read', article.id);
     }, 3000);
     return () => window.clearTimeout(timer);
-  }, [article, loading]);
+  }, [article, loading, level]);
 
   const loadAndSimplify = useCallback(
     async (targetLevel: CefrLevel, forceRefresh = false) => {
@@ -138,7 +170,7 @@ export default function ArticlePage() {
 
         if (!rawItem) {
           throw new Error(
-            'Haber detayı bulunamadı. Lütfen ana sayfadan veya Kendi Metnini Ekle ekranından bir içerik seçin.'
+            'Haber detayı bulunamadı. Lütfen ana sayfadan veya Metin Ekle ekranından bir içerik seçin.'
           );
         }
 
@@ -203,74 +235,70 @@ export default function ArticlePage() {
     : null;
 
   return (
-    <div className="space-y-5 sm:space-y-6">
-      {/* Üst Geri Dönüş, Seviye Geçişi (A2/B1/B2) ve Kaynak Bilgisi */}
+    <div className="space-y-4 sm:space-y-5">
+      {/* Seçenek 9: İnce Sabit Okuma İlerleme Çubuğu */}
+      {!loading && article && (
+        <div
+          aria-hidden="true"
+          className="fixed inset-x-0 top-[59px] z-30 h-[3px] bg-slate-200/70 dark:bg-[#1F282D]"
+        >
+          <div
+            className="h-full bg-[#1A73E8] transition-all duration-150 dark:bg-teal-400"
+            style={{ width: `${scrollProgress}%` }}
+          />
+        </div>
+      )}
+
+      {/* Üst Geri Dönüş, A1–C2 Seviye Geçişi ve Kaynak Bilgisi */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <Link
             href={article?.isCustom ? '/custom' : '/'}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-sm transition-colors hover:bg-slate-50 hover:text-slate-900 sm:px-3.5 sm:text-sm dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 transition-colors hover:bg-slate-50 dark:border-[#2B373E] dark:bg-[#181F23] dark:text-[#ECF2F5] dark:hover:bg-[#1F282D]"
           >
-            <ArrowLeft className="h-4 w-4" />
-            <span>{article?.isCustom ? 'Metinlerime Dön' : 'Haberler'}</span>
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span>{article?.isCustom ? 'Metinlerim' : 'Haberler'}</span>
           </Link>
 
           <div
             role="group"
-            aria-label="Haber Okuma Seviyesi"
-            className="inline-flex items-center rounded-xl border border-slate-200 bg-white p-0.5 text-xs font-extrabold shadow-sm dark:border-slate-800 dark:bg-slate-900"
+            aria-label="CEFR Seviye Seçici (A1-C2)"
+            className="no-scrollbar inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-xl border border-slate-200 bg-white p-0.5 text-xs font-extrabold dark:border-[#2B373E] dark:bg-[#181F23]"
           >
-            {(
-              [
-                {
-                  id: 'A2',
-                  label: 'A2 Basit',
-                  active: 'bg-emerald-600 text-white shadow-sm',
-                },
-                {
-                  id: 'B1',
-                  label: 'B1 Orta',
-                  active: 'bg-indigo-600 text-white shadow-sm',
-                },
-                {
-                  id: 'B2',
-                  label: 'B2 İleri',
-                  active: 'bg-violet-600 text-white shadow-sm',
-                },
-              ] as const
-            ).map((opt) => (
+            {CEFR_LEVELS.map((lvl) => (
               <button
-                key={opt.id}
+                key={lvl}
                 type="button"
                 disabled={loading}
-                onClick={() => handleSwitchArticleLevel(opt.id)}
-                className={`rounded-lg px-2.5 py-1.5 transition-all disabled:opacity-50 ${
-                  level === opt.id
-                    ? opt.active
-                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+                onClick={() => handleSwitchArticleLevel(lvl)}
+                title={CEFR_LEVEL_META[lvl].fullLabel}
+                className={`shrink-0 rounded-lg px-2.5 py-1 transition-all disabled:opacity-50 ${
+                  level === lvl
+                    ? 'bg-[#1A73E8] text-white shadow-sm dark:bg-teal-500 dark:text-slate-950'
+                    : 'text-slate-600 hover:text-slate-900 dark:text-[#93A5B1] dark:hover:text-white'
                 }`}
               >
-                {opt.label}
+                {lvl}
               </button>
             ))}
           </div>
         </div>
 
         {article && (
-          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+          <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-slate-500 dark:text-[#93A5B1]">
             {categoryInfo && (
               <span
-                className={`rounded-full border px-2.5 py-0.5 font-medium ${categoryInfo.badgeClass}`}
+                className={`rounded-md border px-2 py-0.5 font-sans text-[10px] font-bold ${categoryInfo.badgeClass}`}
               >
                 {categoryInfo.label}
               </span>
             )}
-            <span className="font-semibold text-slate-700 dark:text-slate-200">
+            <span className="font-bold text-slate-800 dark:text-[#ECF2F5]">
               {article.source}
             </span>
-            <span>•</span>
+            <span>·</span>
             <span className="inline-flex items-center gap-1">
-              <Clock className="h-3.5 w-3.5" />
+              <Clock className="h-3 w-3" />
               {formatRelativeDateTr(article.publishedAt)}
             </span>
             {article.originalUrl &&
@@ -279,7 +307,7 @@ export default function ArticlePage() {
                   href={article.originalUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-0.5 font-sans font-semibold text-slate-700 hover:border-blue-400 dark:border-[#2B373E] dark:bg-[#181F23] dark:text-[#ECF2F5]"
                 >
                   <span>Kaynak</span>
                   <ExternalLink className="h-3 w-3" />
@@ -289,12 +317,12 @@ export default function ArticlePage() {
         )}
       </div>
 
-      {/* 4 Sekmeli Mobil & PC Çalışma Stüdyosu Sekme Çubuğu */}
+      {/* 4 Sekmeli Çalışma Stüdyosu Sekme Çubuğu */}
       {!loading && article && (
         <div
           role="tablist"
           aria-label="Haber Çalışma Stüdyosu"
-          className="grid grid-cols-2 gap-2 rounded-2xl border border-slate-200/80 bg-white p-2 shadow-sm sm:grid-cols-4 dark:border-slate-800 dark:bg-slate-900"
+          className="nl-card grid grid-cols-2 gap-1.5 p-1.5 sm:grid-cols-4"
         >
           {(
             [
@@ -333,16 +361,16 @@ export default function ArticlePage() {
                 aria-selected={active}
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
-                className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl px-3 py-2.5 text-xs font-bold transition-all sm:text-sm ${
+                className={`flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition-all sm:text-[13px] ${
                   active
-                    ? 'bg-blue-600 text-white shadow-sm'
-                    : 'bg-slate-50 text-slate-700 hover:bg-slate-100 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
+                    ? 'bg-[#1A73E8] text-white shadow-sm dark:bg-teal-500 dark:text-slate-950'
+                    : 'bg-slate-50 text-slate-700 hover:bg-slate-100 dark:bg-[#1F282D] dark:text-[#93A5B1] dark:hover:text-white'
                 }`}
               >
                 {tab.done ? (
                   <CheckCircle2
                     className={`h-4 w-4 shrink-0 ${
-                      active ? 'text-emerald-200' : 'text-emerald-500'
+                      active ? 'text-white dark:text-slate-950' : 'text-emerald-500'
                     }`}
                   />
                 ) : (
@@ -355,30 +383,31 @@ export default function ArticlePage() {
         </div>
       )}
 
-      {/* Gemini A2 / B1 / B2 Sadeleştirme Yükleniyor Durumu */}
+      {/* Yükleniyor Durumu */}
       {loading && (
-        <div className="rounded-3xl border border-slate-200/80 bg-white p-8 text-center shadow-sm sm:p-12 dark:border-slate-800 dark:bg-slate-900">
-          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-50 text-blue-600 dark:bg-blue-500/15 dark:text-blue-400">
-            <Sparkles className="h-7 w-7 animate-pulse" />
+        <div className="nl-card p-8 text-center sm:p-12">
+          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-50 text-[#1A73E8] dark:bg-teal-500/15 dark:text-teal-400">
+            <Sparkles className="h-6 w-6 animate-pulse" />
           </div>
-          <h2 className="text-lg font-bold text-slate-900 sm:text-xl dark:text-white">
-            İçerik CEFR {level} Çalışma Stüdyosuna Hazırlanıyor...
+          <h2 className="text-lg font-extrabold text-slate-900 sm:text-xl dark:text-[#ECF2F5]">
+            {CEFR_LEVEL_META[level].shortLabel} Çalışma Stüdyosu Hazırlanıyor...
           </h2>
-          <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-slate-500 dark:text-slate-400">
-            Haber metni, Türkçe çeviriler, gramer kalıpları, 3 soruluk Quiz,
-            dinleme boşluk doldurma ve konuşma cümleleri üretiliyor.
+          <p className="mx-auto mt-2 max-w-md text-xs leading-relaxed text-slate-500 sm:text-sm dark:text-[#93A5B1]">
+            Haber metni {level} düzeyine uyarlanıyor; paralel Türkçe çeviriler,
+            gramer odağı, 3 soruluk Quiz, dinleme Cloze ve konuşma cümleleri
+            hazırlanıyor.
           </p>
           <div className="mx-auto mt-6 max-w-lg space-y-2.5">
-            <div className="h-3.5 w-full animate-pulse rounded-full bg-slate-100 dark:bg-slate-800" />
-            <div className="h-3.5 w-5/6 animate-pulse rounded-full bg-slate-100 dark:bg-slate-800" />
-            <div className="h-3.5 w-4/6 animate-pulse rounded-full bg-slate-100 dark:bg-slate-800" />
+            <div className="h-3 w-full animate-pulse rounded-full bg-slate-200 dark:bg-[#1F282D]" />
+            <div className="h-3 w-5/6 animate-pulse rounded-full bg-slate-200 dark:bg-[#1F282D]" />
+            <div className="h-3 w-4/6 animate-pulse rounded-full bg-slate-200 dark:bg-[#1F282D]" />
           </div>
         </div>
       )}
 
       {/* Hata Durumu */}
       {!loading && error && (
-        <div className="rounded-3xl border border-rose-200 bg-rose-50 p-6 text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-200">
+        <div className="rounded-2xl border border-rose-200 bg-rose-50 p-6 text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-200">
           <div className="flex items-start gap-3">
             <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-rose-600 dark:text-rose-400" />
             <div className="space-y-3">
@@ -388,14 +417,14 @@ export default function ArticlePage() {
                 <button
                   type="button"
                   onClick={() => loadAndSimplify(level, true)}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-700"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white hover:bg-rose-700"
                 >
                   <RefreshCw className="h-3.5 w-3.5" />
                   <span>Tekrar Dene</span>
                 </button>
                 <Link
                   href="/"
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300 bg-white px-4 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 dark:border-rose-700 dark:bg-slate-900 dark:text-rose-300"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300 bg-white px-4 py-2 text-xs font-bold text-rose-700 hover:bg-rose-50 dark:border-rose-700 dark:bg-[#181F23] dark:text-rose-300"
                 >
                   Ana Sayfaya Dön
                 </Link>
@@ -405,7 +434,7 @@ export default function ArticlePage() {
         </div>
       )}
 
-      {/* Demo / API Anahtarı Bilgilendirme Çubuğu */}
+      {/* Demo / API Anahtarı Bilgilendirme */}
       {!loading && article?.isDemoFallback && (
         <div className="flex flex-col justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900 sm:flex-row sm:items-center sm:text-sm dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200">
           <div className="flex items-start gap-2.5">
@@ -415,7 +444,7 @@ export default function ArticlePage() {
           <button
             type="button"
             onClick={() => loadAndSimplify(level, true)}
-            className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-amber-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-amber-700"
+            className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-amber-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-amber-700"
           >
             <RefreshCw className="h-3.5 w-3.5" />
             <span>Yeniden Sadeleştir</span>
@@ -430,6 +459,7 @@ export default function ArticlePage() {
             <InteractiveReader
               article={article}
               onSelectWord={(word, contextSentence) => {
+                markArticleAsRead(article.id, level);
                 markRoutineStepCompleted('read', article.id);
                 setSelectedWord({ word, contextSentence });
               }}
@@ -437,14 +467,14 @@ export default function ArticlePage() {
           )}
 
           {activeTab === 'practice' && (
-            <div className="space-y-6">
+            <div className="space-y-5">
               <ReadingQuiz article={article} />
               <ListeningCloze article={article} />
             </div>
           )}
 
           {activeTab === 'write' && (
-            <div className="space-y-6">
+            <div className="space-y-5">
               <WritingPractice article={article} onStepCompleted={syncSteps} />
               <NewsChatTutor article={article} />
             </div>
@@ -454,13 +484,13 @@ export default function ArticlePage() {
             <SpeakingPractice article={article} onStepCompleted={syncSteps} />
           )}
 
-          {/* Alt Sekme Geçiş Kısayolu (Mobil & PC Akışı) */}
-          <div className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white px-4 py-3 text-xs font-bold shadow-sm dark:border-slate-800 dark:bg-slate-900">
-            <div className="flex items-center gap-2 text-slate-500 dark:text-slate-400">
+          {/* Alt Sekme Geçiş Çubuğu */}
+          <div className="nl-card flex items-center justify-between gap-3 px-4 py-3 text-xs font-bold">
+            <div className="flex items-center gap-2 text-slate-600 dark:text-[#93A5B1]">
               {steps.read && steps.vocab && steps.writing && steps.speaking ? (
                 <CheckCircle2 className="h-4 w-4 text-emerald-500" />
               ) : (
-                <Circle className="h-4 w-4 text-slate-300 dark:text-slate-600" />
+                <Circle className="h-4 w-4 text-slate-300 dark:text-[#2B373E]" />
               )}
               <span>
                 {activeTab === 'read'
@@ -469,7 +499,7 @@ export default function ArticlePage() {
                   ? 'Harika! Şimdi Yazma & AI Sohbet pratiğine geç.'
                   : activeTab === 'write'
                   ? 'Son adım: AI Telaffuz Koçu ile konuşma pratiği.'
-                  : 'Tebrikler! Tüm adımları dilediğin gibi tekrar edebilirsin.'}
+                  : 'Tebrikler! Tüm adımları dilediğin seviyede tekrar edebilirsin.'}
               </span>
             </div>
 
@@ -489,7 +519,7 @@ export default function ArticlePage() {
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                   }
                 }}
-                className="shrink-0 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-blue-700"
+                className="shrink-0 rounded-xl bg-[#1A73E8] px-3.5 py-2 text-xs font-bold text-white hover:bg-blue-700 dark:bg-teal-500 dark:text-slate-950"
               >
                 Sonraki Adım →
               </button>

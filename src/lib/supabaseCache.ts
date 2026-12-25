@@ -1,5 +1,5 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
-import { CefrLevel, SimplifiedArticle } from '@/types';
+import { CEFR_LEVELS, CefrLevel, SimplifiedArticle } from '@/types';
 
 let readCacheClient: SupabaseClient | null = null;
 let writeCacheClient: SupabaseClient | null = null;
@@ -105,8 +105,9 @@ export async function saveCachedArticleToSupabase(
   const supabase = getServiceRoleSupabaseClient();
   if (!supabase) return;
 
-  const level: CefrLevel =
-    article.level === 'B2' ? 'B2' : article.level === 'B1' ? 'B1' : 'A2';
+  const level: CefrLevel = CEFR_LEVELS.includes(article.level as CefrLevel)
+    ? (article.level as CefrLevel)
+    : 'A2';
 
   try {
     const payloadToStore: SimplifiedArticle = {

@@ -182,7 +182,7 @@ export default function WordModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md rounded-t-3xl border border-slate-200 bg-white p-5 shadow-2xl sm:rounded-3xl sm:p-6 dark:border-slate-800 dark:bg-slate-900"
+        className="w-full max-w-md rounded-t-3xl border border-slate-200 bg-white p-5 shadow-2xl sm:rounded-3xl sm:p-6 dark:border-[#2B373E] dark:bg-[#181F23]"
       >
         {/* Mobil Tutamaç Çizgisi */}
         <div className="mx-auto mb-3 h-1.5 w-12 rounded-full bg-slate-200 sm:hidden dark:bg-slate-700" />
@@ -271,7 +271,7 @@ export default function WordModal({
               </div>
 
               {result.simpleDefinitionEn && (
-                <div className="rounded-2xl border border-slate-200/80 bg-slate-50/80 p-3.5 dark:border-slate-800 dark:bg-slate-800/60">
+                <div className="rounded-2xl border border-slate-200/80 bg-slate-50/80 p-3.5 dark:border-[#2B373E] dark:bg-[#1F282D]">
                   <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                     Basit İngilizce Açıklama ({getPreferredLevel()})
                   </div>

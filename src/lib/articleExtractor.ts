@@ -18,16 +18,23 @@ function isPrivateOrReservedIp(ip: string): boolean {
 
   if (net.isIPv6(ip)) {
     const lower = ip.toLowerCase();
+    if (lower.startsWith('::ffff:')) {
+      const mapped = lower.slice(7);
+      if (net.isIPv4(mapped)) {
+        return isPrivateOrReservedIp(mapped);
+      }
+      // Hex IPv4-mapped IPv6 form (e.g. ::ffff:7f00:1) — deny by default
+      return true;
+    }
     if (
       lower === '::1' ||
       lower === '::' ||
       lower.startsWith('fc') ||
       lower.startsWith('fd') ||
-      lower.startsWith('fe80') ||
-      lower.startsWith('::ffff:127.') ||
-      lower.startsWith('::ffff:10.') ||
-      lower.startsWith('::ffff:192.168.') ||
-      lower.startsWith('::ffff:169.254.')
+      lower.startsWith('fe8') ||
+      lower.startsWith('fe9') ||
+      lower.startsWith('fea') ||
+      lower.startsWith('feb')
     ) {
       return true;
     }

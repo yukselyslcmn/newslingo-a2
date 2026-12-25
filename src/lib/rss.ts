@@ -32,7 +32,7 @@ export const NEWS_STALE_TTL_MINUTES = 40;
 const CACHE_TTL_MS = NEWS_REFRESH_INTERVAL_MINUTES * 60 * 1000; // 20 dakika taze önbellek
 const STALE_TTL_MS = NEWS_STALE_TTL_MINUTES * 60 * 1000; // 40 dakikaya kadar arka planda tazeleme (SWR)
 const MANUAL_REFRESH_COOLDOWN_MS = 60 * 1000; // Manuel yenileme için 60 sn koruma
-const MAX_ITEM_CACHE_SIZE = 600;
+const MAX_ITEM_CACHE_SIZE = 1200;
 
 export const RSS_FEEDS: Record<RssCategory, FeedSource[]> = {
   general: [
@@ -265,6 +265,304 @@ export const RSS_FEEDS: Record<RssCategory, FeedSource[]> = {
       url: 'https://news.google.com/rss/search?q=site:nytimes.com/athletic+when:7d&hl=en-US&gl=US&ceid=US:en',
       source: 'The New York Times',
       category: 'sports',
+      isGoogleNews: true,
+    },
+  ],
+  business: [
+    {
+      url: 'https://feeds.bbci.co.uk/news/business/rss.xml',
+      source: 'BBC News',
+      category: 'business',
+    },
+    {
+      url: 'https://rss.nytimes.com/services/xml/rss/nyt/Business.xml',
+      source: 'The New York Times',
+      category: 'business',
+    },
+    {
+      url: 'https://www.theguardian.com/uk/business/rss',
+      source: 'The Guardian',
+      category: 'business',
+    },
+    {
+      url: 'https://feeds.npr.org/1006/rss.xml',
+      source: 'NPR News',
+      category: 'business',
+    },
+    {
+      url: 'https://www.cbsnews.com/latest/rss/moneywatch',
+      source: 'CBS News',
+      category: 'business',
+    },
+    {
+      url: 'https://feeds.skynews.com/feeds/rss/business.xml',
+      source: 'Sky News',
+      category: 'business',
+    },
+    {
+      url: 'https://news.google.com/rss/search?q=site:reuters.com/business+when:4d&hl=en-US&gl=US&ceid=US:en',
+      source: 'Reuters',
+      category: 'business',
+      isGoogleNews: true,
+    },
+    {
+      url: 'https://news.google.com/rss/search?q=site:apnews.com/business+when:4d&hl=en-US&gl=US&ceid=US:en',
+      source: 'Associated Press (AP)',
+      category: 'business',
+      isGoogleNews: true,
+    },
+  ],
+  health: [
+    {
+      url: 'https://feeds.bbci.co.uk/news/health/rss.xml',
+      source: 'BBC News',
+      category: 'health',
+    },
+    {
+      url: 'https://rss.nytimes.com/services/xml/rss/nyt/Health.xml',
+      source: 'The New York Times',
+      category: 'health',
+    },
+    {
+      url: 'https://www.theguardian.com/society/health/rss',
+      source: 'The Guardian',
+      category: 'health',
+    },
+    {
+      url: 'https://feeds.npr.org/1128/rss.xml',
+      source: 'NPR News',
+      category: 'health',
+    },
+    {
+      url: 'https://www.cbsnews.com/latest/rss/health',
+      source: 'CBS News',
+      category: 'health',
+    },
+    {
+      url: 'https://news.google.com/rss/search?q=site:cnn.com/health+when:7d&hl=en-US&gl=US&ceid=US:en',
+      source: 'CNN',
+      category: 'health',
+      isGoogleNews: true,
+    },
+    {
+      url: 'https://news.google.com/rss/search?q=site:apnews.com/health+when:7d&hl=en-US&gl=US&ceid=US:en',
+      source: 'Associated Press (AP)',
+      category: 'health',
+      isGoogleNews: true,
+    },
+  ],
+  ai: [
+    {
+      url: 'https://www.theguardian.com/technology/artificialintelligenceai/rss',
+      source: 'The Guardian',
+      category: 'ai',
+    },
+    {
+      url: 'https://news.google.com/rss/search?q=(site:reuters.com+OR+site:apnews.com)+"artificial+intelligence"+when:7d&hl=en-US&gl=US&ceid=US:en',
+      source: 'Reuters',
+      category: 'ai',
+      isGoogleNews: true,
+    },
+    {
+      url: 'https://news.google.com/rss/search?q=site:nytimes.com+"artificial+intelligence"+when:7d&hl=en-US&gl=US&ceid=US:en',
+      source: 'The New York Times',
+      category: 'ai',
+      isGoogleNews: true,
+    },
+    {
+      url: 'https://news.google.com/rss/search?q=(site:bbc.com+OR+site:cnn.com)+"artificial+intelligence"+when:7d&hl=en-US&gl=US&ceid=US:en',
+      source: 'BBC News',
+      category: 'ai',
+      isGoogleNews: true,
+    },
+    {
+      url: 'https://feeds.npr.org/1019/rss.xml',
+      source: 'NPR News',
+      category: 'ai',
+    },
+  ],
+  climate: [
+    {
+      url: 'https://rss.nytimes.com/services/xml/rss/nyt/Climate.xml',
+      source: 'The New York Times',
+      category: 'climate',
+    },
+    {
+      url: 'https://www.theguardian.com/uk/environment/rss',
+      source: 'The Guardian',
+      category: 'climate',
+    },
+    {
+      url: 'https://feeds.bbci.co.uk/news/science_and_environment/rss.xml',
+      source: 'BBC News',
+      category: 'climate',
+    },
+    {
+      url: 'https://feeds.npr.org/1025/rss.xml',
+      source: 'NPR News',
+      category: 'climate',
+    },
+    {
+      url: 'https://news.google.com/rss/search?q=site:reuters.com+climate+OR+environment+when:7d&hl=en-US&gl=US&ceid=US:en',
+      source: 'Reuters',
+      category: 'climate',
+      isGoogleNews: true,
+    },
+    {
+      url: 'https://news.google.com/rss/search?q=site:apnews.com/climate-and-environment+when:7d&hl=en-US&gl=US&ceid=US:en',
+      source: 'Associated Press (AP)',
+      category: 'climate',
+      isGoogleNews: true,
+    },
+  ],
+  travel: [
+    {
+      url: 'https://rss.nytimes.com/services/xml/rss/nyt/Travel.xml',
+      source: 'The New York Times',
+      category: 'travel',
+    },
+    {
+      url: 'https://www.theguardian.com/uk/travel/rss',
+      source: 'The Guardian',
+      category: 'travel',
+    },
+    {
+      url: 'https://www.theguardian.com/food/rss',
+      source: 'The Guardian',
+      category: 'travel',
+    },
+    {
+      url: 'https://news.google.com/rss/search?q=site:cnn.com/travel+when:14d&hl=en-US&gl=US&ceid=US:en',
+      source: 'CNN',
+      category: 'travel',
+      isGoogleNews: true,
+    },
+    {
+      url: 'https://news.google.com/rss/search?q=site:bbc.com/travel+when:14d&hl=en-US&gl=US&ceid=US:en',
+      source: 'BBC News',
+      category: 'travel',
+      isGoogleNews: true,
+    },
+    {
+      url: 'https://news.google.com/rss/search?q=site:apnews.com+travel+tourism+when:14d&hl=en-US&gl=US&ceid=US:en',
+      source: 'Associated Press (AP)',
+      category: 'travel',
+      isGoogleNews: true,
+    },
+  ],
+  entertainment: [
+    {
+      url: 'https://feeds.bbci.co.uk/news/entertainment_and_arts/rss.xml',
+      source: 'BBC News',
+      category: 'entertainment',
+    },
+    {
+      url: 'https://rss.nytimes.com/services/xml/rss/nyt/Movies.xml',
+      source: 'The New York Times',
+      category: 'entertainment',
+    },
+    {
+      url: 'https://www.theguardian.com/uk/film/rss',
+      source: 'The Guardian',
+      category: 'entertainment',
+    },
+    {
+      url: 'https://www.theguardian.com/music/rss',
+      source: 'The Guardian',
+      category: 'entertainment',
+    },
+    {
+      url: 'https://www.cbsnews.com/latest/rss/entertainment',
+      source: 'CBS News',
+      category: 'entertainment',
+    },
+    {
+      url: 'https://feeds.skynews.com/feeds/rss/entertainment.xml',
+      source: 'Sky News',
+      category: 'entertainment',
+    },
+    {
+      url: 'https://news.google.com/rss/search?q=site:cnn.com/entertainment+when:7d&hl=en-US&gl=US&ceid=US:en',
+      source: 'CNN',
+      category: 'entertainment',
+      isGoogleNews: true,
+    },
+  ],
+  education: [
+    {
+      url: 'https://feeds.bbci.co.uk/news/education/rss.xml',
+      source: 'BBC News',
+      category: 'education',
+    },
+    {
+      url: 'https://rss.nytimes.com/services/xml/rss/nyt/Education.xml',
+      source: 'The New York Times',
+      category: 'education',
+    },
+    {
+      url: 'https://www.theguardian.com/education/rss',
+      source: 'The Guardian',
+      category: 'education',
+    },
+    {
+      url: 'https://feeds.npr.org/1013/rss.xml',
+      source: 'NPR News',
+      category: 'education',
+    },
+    {
+      url: 'https://news.google.com/rss/search?q=site:apnews.com+education+university+when:14d&hl=en-US&gl=US&ceid=US:en',
+      source: 'Associated Press (AP)',
+      category: 'education',
+      isGoogleNews: true,
+    },
+    {
+      url: 'https://news.google.com/rss/search?q=site:cnn.com+education+university+students+when:14d&hl=en-US&gl=US&ceid=US:en',
+      source: 'CNN',
+      category: 'education',
+      isGoogleNews: true,
+    },
+  ],
+  politics: [
+    {
+      url: 'https://feeds.bbci.co.uk/news/politics/rss.xml',
+      source: 'BBC News',
+      category: 'politics',
+    },
+    {
+      url: 'https://rss.nytimes.com/services/xml/rss/nyt/Politics.xml',
+      source: 'The New York Times',
+      category: 'politics',
+    },
+    {
+      url: 'https://www.theguardian.com/politics/rss',
+      source: 'The Guardian',
+      category: 'politics',
+    },
+    {
+      url: 'https://feeds.npr.org/1014/rss.xml',
+      source: 'NPR News',
+      category: 'politics',
+    },
+    {
+      url: 'https://www.cbsnews.com/latest/rss/politics',
+      source: 'CBS News',
+      category: 'politics',
+    },
+    {
+      url: 'https://feeds.skynews.com/feeds/rss/politics.xml',
+      source: 'Sky News',
+      category: 'politics',
+    },
+    {
+      url: 'https://news.google.com/rss/search?q=site:reuters.com/world+politics+when:4d&hl=en-US&gl=US&ceid=US:en',
+      source: 'Reuters',
+      category: 'politics',
+      isGoogleNews: true,
+    },
+    {
+      url: 'https://news.google.com/rss/search?q=site:apnews.com/politics+when:4d&hl=en-US&gl=US&ceid=US:en',
+      source: 'Associated Press (AP)',
+      category: 'politics',
       isGoogleNews: true,
     },
   ],
@@ -505,13 +803,7 @@ const OFFLINE_FALLBACK_NEWS: RawNewsItem[] = [
 ];
 
 export function isValidCategory(value?: string | null): value is RssCategory {
-  return (
-    value === 'general' ||
-    value === 'technology' ||
-    value === 'science' ||
-    value === 'culture' ||
-    value === 'sports'
-  );
+  return Boolean(value && Object.prototype.hasOwnProperty.call(RSS_FEEDS, value));
 }
 
 /**
@@ -764,14 +1056,32 @@ export async function findNewsItemById(id: string): Promise<RawNewsItem | null> 
     return itemByIdCache.get(id) || null;
   }
 
-  const categories: RssCategory[] = [
+  const primaryCategories: RssCategory[] = [
     'general',
+    'business',
+    'health',
     'technology',
     'science',
+  ];
+  await Promise.allSettled(
+    primaryCategories.map((cat) => fetchNewsByCategory(cat, 30))
+  );
+  if (itemByIdCache.has(id)) {
+    return itemByIdCache.get(id) || null;
+  }
+
+  const secondaryCategories: RssCategory[] = [
+    'ai',
+    'climate',
+    'travel',
+    'entertainment',
     'culture',
+    'education',
+    'politics',
     'sports',
   ];
-
-  await Promise.allSettled(categories.map((cat) => fetchNewsByCategory(cat, 30)));
+  await Promise.allSettled(
+    secondaryCategories.map((cat) => fetchNewsByCategory(cat, 30))
+  );
   return itemByIdCache.get(id) || null;
 }

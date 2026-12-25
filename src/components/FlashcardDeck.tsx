@@ -121,8 +121,8 @@ export default function FlashcardDeck({
   return (
     <div className="space-y-5">
       {/* Üst Kontrol Çubuğu */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-        <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-1 text-xs font-semibold dark:border-slate-700 dark:bg-slate-800">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-sm dark:border-[#2B373E] dark:bg-[#181F23]">
+        <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-1 text-xs font-semibold dark:border-[#2B373E] dark:bg-[#1F282D]">
           <button
             type="button"
             disabled={dueWords.length === 0}
@@ -151,7 +151,7 @@ export default function FlashcardDeck({
         <button
           type="button"
           onClick={() => buildDeck(deckSource, true)}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-[#2B373E] dark:bg-[#1F282D] dark:text-slate-200 dark:hover:bg-slate-700"
         >
           <Shuffle className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
           <span>Kartları Karıştır</span>
@@ -160,7 +160,7 @@ export default function FlashcardDeck({
 
       {/* Tur Tamamlandı Ekranı */}
       {finished ? (
-        <div className="rounded-3xl border border-slate-200/80 bg-white p-8 text-center shadow-sm sm:p-10 dark:border-slate-800 dark:bg-slate-900">
+        <div className="rounded-3xl border border-slate-200/80 bg-white p-8 text-center shadow-sm sm:p-10 dark:border-[#2B373E] dark:bg-[#181F23]">
           <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-300">
             <Sparkles className="h-7 w-7" />
           </div>
@@ -205,7 +205,7 @@ export default function FlashcardDeck({
             <button
               type="button"
               onClick={onBackToList}
-              className="inline-flex items-center gap-2 rounded-2xl border border-slate-200 bg-white px-5 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+              className="inline-flex items-center gap-2 rounded-2xl border border-slate-200 bg-white px-5 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 dark:border-[#2B373E] dark:bg-[#1F282D] dark:text-slate-200"
             >
               <Layers className="h-4 w-4" />
               <span>Kelime Listesine Dön</span>
@@ -239,7 +239,7 @@ export default function FlashcardDeck({
             </div>
 
             {/* Çevrilebilir SRS Flashcard */}
-            <div className="flex min-h-[290px] flex-col justify-between rounded-3xl border-2 border-slate-200/90 bg-white p-6 shadow-md transition-all hover:border-blue-300 sm:min-h-[320px] sm:p-8 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-blue-500/50">
+            <div className="flex min-h-[290px] flex-col justify-between rounded-3xl border-2 border-slate-200/90 bg-white p-6 shadow-md transition-all hover:border-blue-300 sm:min-h-[320px] sm:p-8 dark:border-[#2B373E] dark:bg-[#181F23] dark:hover:border-blue-500/50">
               <div className="flex items-center justify-between">
                 <span
                   className={`rounded-full px-3 py-1 text-xs font-bold ${

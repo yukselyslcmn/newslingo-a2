@@ -1,11 +1,11 @@
 {
-  "name": "NewsLingo — Haberlerle A2/B1/B2 İngilizce",
+  "name": "NewsLingo — Haberlerle A1–C2 İngilizce",
   "short_name": "NewsLingo",
-  "description": "Dünyanın en iyi 10 İngilizce haber kaynağından haberleri A2, B1 ve B2 seviyesinde okuyarak, dinleyerek, yazarak ve AI koçla konuşarak İngilizcenizi geliştirin.",
+  "description": "Dünyanın en iyi 10 İngilizce haber kaynağından güncel haberleri CEFR A1, A2, B1, B2, C1 ve C2 seviyelerinde okuyarak, dinleyerek, yazarak ve AI koçla konuşarak İngilizcenizi geliştirin.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#f6f8fc",
-  "theme_color": "#2563eb",
+  "background_color": "#F1F5F9",
+  "theme_color": "#0F1D36",
   "lang": "tr",
   "icons": [
     {

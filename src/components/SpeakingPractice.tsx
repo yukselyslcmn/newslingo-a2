@@ -427,7 +427,7 @@ export default function SpeakingPractice({
   return (
     <section
       id="speaking-practice"
-      className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-sm sm:p-7 dark:border-slate-800 dark:bg-slate-900"
+      className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-sm sm:p-7 dark:border-[#2B373E] dark:bg-[#181F23]"
     >
       {/* Üst Başlık ve Motor Seçici */}
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -517,7 +517,7 @@ export default function SpeakingPractice({
       </div>
 
       {/* Hedef Cümle Kartı */}
-      <div className="mt-4 rounded-2xl border border-slate-200/90 bg-slate-50/70 p-4 sm:p-5 dark:border-slate-800 dark:bg-slate-800/50">
+      <div className="mt-4 rounded-2xl border border-slate-200/90 bg-slate-50/70 p-4 sm:p-5 dark:border-[#2B373E] dark:bg-[#1F282D]">
         {currentResult ? (
           <div>
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">

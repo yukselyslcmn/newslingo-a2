@@ -13,7 +13,7 @@ import {
   Sparkles,
   Volume2,
 } from 'lucide-react';
-import { SimplifiedArticle, WritingFeedback } from '@/types';
+import { CEFR_LEVEL_META, CEFR_LEVELS, CefrLevel, SimplifiedArticle, WritingFeedback } from '@/types';
 import {
   addMistakeLogs,
   getSavedWritingDraft,
@@ -154,7 +154,7 @@ export default function WritingPractice({
   return (
     <section
       id="writing-practice"
-      className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-sm sm:p-7 dark:border-slate-800 dark:bg-slate-900"
+      className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-sm sm:p-7 dark:border-[#2B373E] dark:bg-[#181F23]"
     >
       {/* Üst Başlık */}
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -171,7 +171,7 @@ export default function WritingPractice({
         <button
           type="button"
           onClick={() => setShowArticlePeek((prev) => !prev)}
-          className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+          className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-100 dark:border-[#2B373E] dark:bg-[#1F282D] dark:text-slate-200"
         >
           <span>{showArticlePeek ? 'Metni Gizle' : 'Habere Göz At'}</span>
           {showArticlePeek ? (
@@ -236,7 +236,7 @@ export default function WritingPractice({
             value={userText}
             onChange={(e) => handleTextChange(e.target.value)}
             placeholder="Örn: In this news, scientists are planting strong corals in the ocean. This helps fish and sea animals..."
-            className="w-full rounded-2xl border border-slate-200 bg-slate-50/70 p-4 text-sm leading-relaxed text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-100 sm:text-base dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:focus:bg-slate-900 dark:focus:ring-blue-500/20"
+            className="w-full rounded-2xl border border-slate-200 bg-slate-50/70 p-4 text-sm leading-relaxed text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-100 sm:text-base dark:border-[#2B373E] dark:bg-[#1F282D] dark:text-slate-100 dark:focus:bg-slate-900 dark:focus:ring-blue-500/20"
           />
           <div className="mt-1.5 flex items-center justify-between text-xs text-slate-500">
             <span>Hedef: 2–4 basit İngilizce cümle</span>
@@ -345,13 +345,15 @@ export default function WritingPractice({
 
             <div className="rounded-2xl border border-indigo-200/80 bg-indigo-50/50 p-4">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-bold uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
+                <span className="text-xs font-bold uppercase tracking-wider text-[#1A73E8] dark:text-teal-300">
                   Doğal{' '}
-                  {article.level === 'B2'
-                    ? 'B2–C1'
-                    : article.level === 'B1'
-                    ? 'B1–B2'
-                    : 'A2–B1'}{' '}
+                  {
+                    CEFR_LEVEL_META[
+                      CEFR_LEVELS.includes(article.level as CefrLevel)
+                        ? (article.level as CefrLevel)
+                        : 'A2'
+                    ].nextBridge
+                  }{' '}
                   Alternatifi
                 </span>
                 {ttsSupported && (

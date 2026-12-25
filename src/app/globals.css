@@ -9,38 +9,27 @@
   }
 
   body {
-    @apply bg-[#f6f8fc] text-slate-900 antialiased transition-colors duration-200 selection:bg-indigo-100 selection:text-indigo-950 dark:bg-slate-950 dark:text-slate-100 dark:selection:bg-indigo-500/30 dark:selection:text-indigo-100;
-    background-image: radial-gradient(
-        circle at 12% 0%,
-        rgba(37, 99, 235, 0.08),
-        transparent 38%
-      ),
-      radial-gradient(
-        circle at 88% 2%,
-        rgba(99, 102, 241, 0.07),
-        transparent 36%
-      );
-    background-attachment: fixed;
-  }
-
-  html.dark body {
-    background-image: radial-gradient(
-        circle at 12% 0%,
-        rgba(37, 99, 235, 0.14),
-        transparent 40%
-      ),
-      radial-gradient(
-        circle at 88% 2%,
-        rgba(99, 102, 241, 0.12),
-        transparent 38%
-      );
+    @apply bg-[#F1F5F9] text-slate-900 antialiased transition-colors duration-200 selection:bg-blue-100 selection:text-slate-950 dark:bg-[#111618] dark:text-[#ECF2F5] dark:selection:bg-teal-500/30 dark:selection:text-teal-50;
   }
 
   h1,
   h2,
   h3 {
-    font-family: var(--font-heading), var(--font-body), ui-sans-serif, system-ui,
-      sans-serif;
+    font-family: var(--font-body), ui-sans-serif, system-ui, sans-serif;
+  }
+}
+
+@layer components {
+  .nl-card {
+    @apply rounded-2xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] dark:border-[#2B373E] dark:bg-[#181F23] dark:shadow-none;
+  }
+
+  .nl-surface {
+    @apply rounded-xl border border-slate-200/80 bg-slate-50/90 dark:border-[#2B373E] dark:bg-[#1F282D];
+  }
+
+  .font-editorial {
+    font-family: var(--font-serif), Georgia, Cambria, 'Times New Roman', serif;
   }
 }
 
@@ -76,7 +65,8 @@
 
 @media print {
   header,
-  nav {
+  nav,
+  .print-hidden {
     display: none !important;
   }
   body {

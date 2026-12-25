@@ -175,18 +175,18 @@ export default function NewsChatTutor({ article }: NewsChatTutorProps) {
   return (
     <section
       id="ai-chat-tutor"
-      className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-sm sm:p-7 dark:border-slate-800 dark:bg-slate-900"
+      className="nl-card p-5 sm:p-7"
     >
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <div>
-          <div className="inline-flex items-center gap-1.5 rounded-full bg-violet-50 px-3 py-1 text-xs font-semibold text-violet-700 dark:bg-violet-500/15 dark:text-violet-300">
+          <div className="inline-flex items-center gap-1.5 rounded-lg bg-blue-50 px-2.5 py-1 text-xs font-bold text-[#1A73E8] dark:bg-teal-500/15 dark:text-teal-300">
             <MessageSquare className="h-3.5 w-3.5" />
             <span>AI Haber Sohbet Öğretmeni ({article.level || 'A2'})</span>
           </div>
-          <h2 className="mt-2 text-lg font-extrabold text-slate-900 sm:text-xl dark:text-white">
+          <h2 className="mt-2 text-lg font-extrabold text-slate-900 sm:text-xl dark:text-[#ECF2F5]">
             Bu Haber Hakkında İngilizce Sohbet Et
           </h2>
-          <p className="mt-0.5 text-xs text-slate-500 sm:text-sm dark:text-slate-400">
+          <p className="mt-0.5 text-xs text-slate-500 sm:text-sm dark:text-[#93A5B1]">
             Seviyene uygun doğal diyalog kur; öğretmen sohbeti bölmeden küçük
             ifade ipuçları verir.
           </p>
@@ -343,7 +343,7 @@ export default function NewsChatTutor({ article }: NewsChatTutorProps) {
         <button
           type="submit"
           disabled={loading || !input.trim()}
-          className="inline-flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-2xl bg-violet-600 px-4 text-sm font-bold text-white shadow-sm hover:bg-violet-700 disabled:opacity-50"
+          className="inline-flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#1A73E8] px-4 text-sm font-bold text-white shadow-sm hover:bg-blue-700 disabled:opacity-50 dark:bg-teal-500 dark:text-slate-950"
         >
           <Send className="h-4 w-4" />
           <span className="hidden sm:inline">Gönder</span>
