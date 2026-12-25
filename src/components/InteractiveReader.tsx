@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertCircle,
   BookmarkCheck,
   BookmarkPlus,
   BookOpen,
@@ -56,6 +57,7 @@ import {
   resumeSpeaking,
   seekActiveSpeechBy,
   seekActiveSpeechToFraction,
+  SentenceBoundaryPair,
   setActiveSpeechRate,
   setPreferredAccent,
   setPreferredGender,
@@ -94,8 +96,56 @@ interface PhraseSelectionState {
   phrase: string;
 }
 
+interface SpeechQueueItem {
+  pIdx: number;
+  text: string;
+  sentences: string[];
+}
+
 const PLAYBACK_RATES: PlaybackRate[] = [0.75, 0.9, 1.0, 1.15];
 const FONT_SIZE_ORDER: ReaderFontSize[] = ['normal', 'large', 'xlarge'];
+
+function formatClockTime(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds <= 0) return '0:00';
+  const total = Math.floor(seconds);
+  const mins = Math.floor(total / 60);
+  const secs = total % 60;
+  return `${mins}:${secs.toString().padStart(2, '0')}`;
+}
+
+function resolveSentenceIndex(
+  currentTime: number,
+  duration: number,
+  boundaries: SentenceBoundaryPair[],
+  sentences: string[]
+): number {
+  if (sentences.length <= 1) return 0;
+
+  if (boundaries.length === sentences.length) {
+    for (let i = boundaries.length - 1; i >= 0; i -= 1) {
+      if (currentTime + 0.06 >= boundaries[i][0]) {
+        return i;
+      }
+    }
+    return 0;
+  }
+
+  if (duration > 0) {
+    const progress = Math.min(0.9999, Math.max(0, currentTime / duration));
+    const weights = sentences.map((s) => Math.max(8, s.length));
+    const totalWeight = weights.reduce((acc, w) => acc + w, 0);
+    let acc = 0;
+    for (let i = 0; i < weights.length; i += 1) {
+      acc += weights[i];
+      if (progress < acc / totalWeight) {
+        return i;
+      }
+    }
+    return sentences.length - 1;
+  }
+
+  return 0;
+}
 
 function splitIntoSentences(text: string): string[] {
   return splitEnglishSentences(text);
@@ -179,18 +229,20 @@ export default function InteractiveReader({
   });
   const [isPaused, setIsPaused] = useState(false);
   const [audioLoading, setAudioLoading] = useState(false);
+  const [audioError, setAudioError] = useState<string | null>(null);
   const [activeStepIndex, setActiveStepIndex] = useState(0);
   const [totalSteps, setTotalSteps] = useState(0);
   const [stepProgress, setStepProgress] = useState(0);
+  const [audioCurrentTime, setAudioCurrentTime] = useState(0);
+  const [audioDuration, setAudioDuration] = useState(0);
   const [ttsSupported, setTtsSupported] = useState(true);
   const [savedWordsSet, setSavedWordsSet] = useState<Set<string>>(new Set());
 
   const playbackIdRef = useRef(0);
-  const activeQueueRef = useRef<
-    Array<{ pIdx: number; sIdx: number; text: string }>
-  >([]);
+  const activeQueueRef = useRef<SpeechQueueItem[]>([]);
   const activeModeTypeRef = useRef<'full' | 'paragraph' | null>(null);
   const activeStepRef = useRef(0);
+  const activeSentenceIdxRef = useRef(0);
   const speechRateRef = useRef<PlaybackRate>(1.0);
   const accentRef = useRef<VoiceAccent>('us');
   const genderRef = useRef<VoiceGender>('male');
@@ -278,11 +330,15 @@ export default function InteractiveReader({
     activeQueueRef.current = [];
     activeModeTypeRef.current = null;
     activeStepRef.current = 0;
+    activeSentenceIdxRef.current = 0;
     setAudioLoading(false);
+    setAudioError(null);
     setIsPaused(false);
     setActiveStepIndex(0);
     setTotalSteps(0);
     setStepProgress(0);
+    setAudioCurrentTime(0);
+    setAudioDuration(0);
     setSpeakingMode({ type: 'idle' });
   }, []);
 
@@ -290,6 +346,7 @@ export default function InteractiveReader({
     accentRef.current = nextAccent;
     setAccent(nextAccent);
     setPreferredAccent(nextAccent);
+    setAudioError(null);
     if (speakingMode.type !== 'idle') {
       handleStopAudio();
     }
@@ -299,6 +356,7 @@ export default function InteractiveReader({
     genderRef.current = nextGender;
     setGender(nextGender);
     setPreferredGender(nextGender);
+    setAudioError(null);
     if (speakingMode.type !== 'idle') {
       handleStopAudio();
     }
@@ -374,9 +432,9 @@ export default function InteractiveReader({
     }
   }, [audioLoading, isPaused]);
 
-  const playSentenceQueue = useCallback(
+  const playParagraphQueue = useCallback(
     (
-      queue: Array<{ pIdx: number; sIdx: number; text: string }>,
+      queue: SpeechQueueItem[],
       modeType: 'full' | 'paragraph',
       startAtStep = 0
     ) => {
@@ -384,6 +442,7 @@ export default function InteractiveReader({
       playbackIdRef.current = sessionId;
       activeQueueRef.current = queue;
       activeModeTypeRef.current = modeType;
+      setAudioError(null);
       setIsPaused(false);
       setTotalSteps(queue.length);
 
@@ -396,10 +455,13 @@ export default function InteractiveReader({
           setAudioLoading(false);
           setIsPaused(false);
           setStepProgress(0);
+          setAudioCurrentTime(0);
+          setAudioDuration(0);
           setActiveStepIndex(0);
           setTotalSteps(0);
           activeQueueRef.current = [];
           activeModeTypeRef.current = null;
+          activeSentenceIdxRef.current = 0;
           setSpeakingMode({ type: 'idle' });
           return;
         }
@@ -408,41 +470,73 @@ export default function InteractiveReader({
         const next = queue[step + 1];
 
         activeStepRef.current = step;
+        activeSentenceIdxRef.current = 0;
         setActiveStepIndex(step);
         setStepProgress(0);
+        setAudioCurrentTime(0);
+        setAudioDuration(0);
         setSpeakingMode({
           type: modeType,
           paragraphIndex: current.pIdx,
-          sentenceIndex: current.sIdx,
+          sentenceIndex: 0,
         });
 
         speakText(current.text, {
           rate: speechRateRef.current,
           accent: accentRef.current,
           gender: genderRef.current,
+          includeBoundaries: true,
           onLoading: (isLoading) => {
             if (playbackIdRef.current === sessionId) {
               setAudioLoading(isLoading);
             }
           },
           onStart: () => {
-            // Sonraki cümleyi ilk cümle başladıktan sonra ön-yükle (eşzamanlı soğuk soket çakışmasını önler)
+            // Sonraki paragrafı aktif paragraf başladıktan sonra tek sesle ön-yükle
             if (playbackIdRef.current === sessionId && next?.text) {
-              prefetchSpeech(next.text, accentRef.current, genderRef.current);
+              prefetchSpeech(
+                next.text,
+                accentRef.current,
+                genderRef.current,
+                true
+              );
             }
           },
-          onTimeUpdate: (curr, dur) => {
-            if (playbackIdRef.current === sessionId && dur > 0) {
+          onTimeUpdate: (curr, dur, boundaries) => {
+            if (playbackIdRef.current !== sessionId) return;
+            setAudioCurrentTime(curr);
+            if (dur > 0) {
+              setAudioDuration(dur);
               setStepProgress(Math.min(1, Math.max(0, curr / dur)));
+            }
+            const nextSentenceIdx = resolveSentenceIndex(
+              curr,
+              dur,
+              boundaries,
+              current.sentences
+            );
+            if (nextSentenceIdx !== activeSentenceIdxRef.current) {
+              activeSentenceIdxRef.current = nextSentenceIdx;
+              setSpeakingMode({
+                type: modeType,
+                paragraphIndex: current.pIdx,
+                sentenceIndex: nextSentenceIdx,
+              });
             }
           },
           onEnd: () => playAt(step + 1),
-          onError: () => {
+          onError: (message) => {
             if (playbackIdRef.current === sessionId) {
               setAudioLoading(false);
               setIsPaused(false);
               setStepProgress(0);
+              setAudioCurrentTime(0);
+              setAudioDuration(0);
               setSpeakingMode({ type: 'idle' });
+              setAudioError(
+                message ||
+                  'Ses servisine geçici olarak ulaşılamadı. Lütfen tekrar deneyin.'
+              );
             }
           },
         });
@@ -461,16 +555,23 @@ export default function InteractiveReader({
 
       const outcome = seekActiveSpeechBy(deltaSeconds);
       if (outcome === 'prev') {
-        const prevStep = Math.max(0, activeStepRef.current - 1);
-        playSentenceQueue(queue, modeType, prevStep);
+        if (activeStepRef.current === 0) {
+          if (seekActiveSpeechToFraction(0)) {
+            setStepProgress(0);
+            setAudioCurrentTime(0);
+          }
+        } else {
+          const prevStep = Math.max(0, activeStepRef.current - 1);
+          playParagraphQueue(queue, modeType, prevStep);
+        }
       } else if (outcome === 'next') {
         const nextStep = Math.min(queue.length - 1, activeStepRef.current + 1);
         if (nextStep !== activeStepRef.current) {
-          playSentenceQueue(queue, modeType, nextStep);
+          playParagraphQueue(queue, modeType, nextStep);
         }
       }
     },
-    [playSentenceQueue]
+    [playParagraphQueue]
   );
 
   const handleScrubTo = (rawValue: number) => {
@@ -478,18 +579,18 @@ export default function InteractiveReader({
     const modeType = activeModeTypeRef.current;
     if (!modeType || queue.length === 0) return;
 
-    const clamped = Math.min(queue.length - 0.02, Math.max(0, rawValue));
+    const clamped = Math.min(queue.length - 0.01, Math.max(0, rawValue));
     const targetStep = Math.floor(clamped);
-    const inSentenceFraction = clamped - targetStep;
+    const inStepFraction = clamped - targetStep;
 
     if (targetStep === activeStepRef.current) {
-      if (seekActiveSpeechToFraction(inSentenceFraction)) {
-        setStepProgress(inSentenceFraction);
+      if (seekActiveSpeechToFraction(inStepFraction)) {
+        setStepProgress(inStepFraction);
       }
       return;
     }
 
-    playSentenceQueue(queue, modeType, targetStep);
+    playParagraphQueue(queue, modeType, targetStep);
   };
 
   const handlePlayFullArticle = useCallback(() => {
@@ -498,23 +599,33 @@ export default function InteractiveReader({
       return;
     }
 
-    const queue: Array<{ pIdx: number; sIdx: number; text: string }> = [
-      { pIdx: -1, sIdx: 0, text: article.a2Title },
+    const queue: SpeechQueueItem[] = [
+      {
+        pIdx: -1,
+        text: article.a2Title,
+        sentences: [article.a2Title],
+      },
     ];
 
-    paragraphSentences.forEach((sentences, pIdx) => {
-      sentences.forEach((sentence, sIdx) => {
-        queue.push({ pIdx, sIdx, text: sentence });
+    article.paragraphs.forEach((para, pIdx) => {
+      const cleaned = para.en.replace(/\s+/g, ' ').trim();
+      if (!cleaned) return;
+      const sentences = paragraphSentences[pIdx] || [cleaned];
+      queue.push({
+        pIdx,
+        text: cleaned,
+        sentences: sentences.length > 0 ? sentences : [cleaned],
       });
     });
 
-    playSentenceQueue(queue, 'full');
+    playParagraphQueue(queue, 'full');
   }, [
     speakingMode.type,
     handleTogglePauseResume,
     article.a2Title,
+    article.paragraphs,
     paragraphSentences,
-    playSentenceQueue,
+    playParagraphQueue,
   ]);
 
   const handlePlaySingleParagraph = (pIdx: number) => {
@@ -526,14 +637,21 @@ export default function InteractiveReader({
       return;
     }
 
-    const sentences = paragraphSentences[pIdx] || [];
-    const queue = sentences.map((sentence, sIdx) => ({
-      pIdx,
-      sIdx,
-      text: sentence,
-    }));
+    const cleaned = (article.paragraphs[pIdx]?.en || '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!cleaned) return;
 
-    playSentenceQueue(queue, 'paragraph');
+    const sentences = paragraphSentences[pIdx] || [cleaned];
+    const queue: SpeechQueueItem[] = [
+      {
+        pIdx,
+        text: cleaned,
+        sentences: sentences.length > 0 ? sentences : [cleaned],
+      },
+    ];
+
+    playParagraphQueue(queue, 'paragraph');
   };
 
   // Seçenek 2: PC Klavye Kısayolları (Space, ←/→, T, F)
@@ -1038,8 +1156,29 @@ export default function InteractiveReader({
                 </button>
 
                 <span className="shrink-0 font-mono text-[11px] font-bold tabular-nums text-teal-300">
-                  {activeStepIndex + 1}/{totalSteps}
+                  {totalSteps === 1
+                    ? audioDuration > 0
+                      ? `${formatClockTime(audioCurrentTime)} / ${formatClockTime(audioDuration)}`
+                      : `Cümle ${speakingMode.sentenceIndex + 1}/${Math.max(1, paragraphSentences[speakingMode.paragraphIndex]?.length || 1)}`
+                    : `${activeStepIndex + 1}/${totalSteps}`}
                 </span>
+              </div>
+            )}
+
+            {audioError && (
+              <div className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-rose-400/40 bg-rose-500/15 px-2.5 py-1.5 text-xs text-rose-100">
+                <span className="inline-flex items-center gap-1.5">
+                  <AlertCircle className="h-3.5 w-3.5 shrink-0 text-rose-300" />
+                  <span>{audioError}</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setAudioError(null)}
+                  aria-label="Hata mesajını kapat"
+                  className="rounded p-0.5 text-rose-200 hover:bg-rose-400/20"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
               </div>
             )}
           </div>
@@ -1453,7 +1592,9 @@ export default function InteractiveReader({
                           </button>
 
                           <span className="shrink-0 font-mono text-[11px] font-bold tabular-nums text-[#1A73E8] dark:text-teal-300">
-                            {activeStepIndex + 1}/{totalSteps}
+                            {audioDuration > 0
+                              ? `${formatClockTime(audioCurrentTime)} / ${formatClockTime(audioDuration)}`
+                              : `${speakingMode.sentenceIndex + 1}/${Math.max(1, paragraphSentences[idx]?.length || 1)}`}
                           </span>
                         </div>
 

@@ -8,16 +8,23 @@ import { integerToEnglishWords } from '@/lib/textUtils';
 
 export type { VoiceAccent, VoiceGender };
 
+export type SentenceBoundaryPair = [number, number]; // [startSec, endSec]
+
 export interface SpeakOptions {
   rate?: number;
   accent?: VoiceAccent;
   gender?: VoiceGender;
+  includeBoundaries?: boolean;
   lang?: string;
   onLoading?: (loading: boolean) => void;
   onStart?: () => void;
-  onTimeUpdate?: (currentTime: number, duration: number) => void;
+  onTimeUpdate?: (
+    currentTime: number,
+    duration: number,
+    boundaries: SentenceBoundaryPair[]
+  ) => void;
   onEnd?: () => void;
-  onError?: () => void;
+  onError?: (message?: string) => void;
 }
 
 const ACCENT_STORAGE_KEY = 'newslingo_voice_accent';
@@ -133,21 +140,30 @@ export function isMediaRecorderSupported(): boolean {
 
 /* ---------------- Neural İngilizce Ses Oynatıcı (Erkek/Kadın, US/UK) ---------------- */
 
+interface CachedClientAudioAsset {
+  blobUrl: string;
+  boundaries: SentenceBoundaryPair[];
+  voice: string;
+}
+
 const MAX_CLIENT_AUDIO_CACHE = 60;
-const clientAudioUrlCache = new Map<string, Promise<string>>();
+const clientAudioAssetCache = new Map<
+  string,
+  Promise<CachedClientAudioAsset>
+>();
 let activeAudio: HTMLAudioElement | null = null;
 let activePlaybackToken = 0;
 
 function evictOldestClientAudioIfNeeded(): void {
-  if (clientAudioUrlCache.size < MAX_CLIENT_AUDIO_CACHE) return;
-  const oldestKey = clientAudioUrlCache.keys().next().value;
+  if (clientAudioAssetCache.size < MAX_CLIENT_AUDIO_CACHE) return;
+  const oldestKey = clientAudioAssetCache.keys().next().value;
   if (!oldestKey) return;
-  const oldestPromise = clientAudioUrlCache.get(oldestKey);
-  clientAudioUrlCache.delete(oldestKey);
+  const oldestPromise = clientAudioAssetCache.get(oldestKey);
+  clientAudioAssetCache.delete(oldestKey);
   oldestPromise
-    ?.then((blobUrl) => {
+    ?.then((asset) => {
       try {
-        URL.revokeObjectURL(blobUrl);
+        URL.revokeObjectURL(asset.blobUrl);
       } catch {
         // sessizce geç
       }
@@ -155,14 +171,15 @@ function evictOldestClientAudioIfNeeded(): void {
     .catch(() => {});
 }
 
-async function fetchNeuralAudioBlobUrl(
+async function fetchNeuralAudioAsset(
   text: string,
   accent: VoiceAccent,
-  gender: VoiceGender
-): Promise<string> {
+  gender: VoiceGender,
+  includeBoundaries = false
+): Promise<CachedClientAudioAsset> {
   const normalized = text.replace(/\s+/g, ' ').trim();
-  const cacheKey = `v2:${gender}:${accent}:${normalized}`;
-  const existing = clientAudioUrlCache.get(cacheKey);
+  const cacheKey = `v3:${gender}:${accent}:${includeBoundaries ? 'b1' : 'b0'}:${normalized}`;
+  const existing = clientAudioAssetCache.get(cacheKey);
   if (existing) {
     return existing;
   }
@@ -171,45 +188,80 @@ async function fetchNeuralAudioBlobUrl(
     let lastErr: unknown;
     for (let attempt = 0; attempt < 2; attempt += 1) {
       if (attempt > 0) {
-        await new Promise((r) => setTimeout(r, 250));
+        await new Promise((r) => setTimeout(r, 350));
       }
       try {
         const response = await fetch('/api/tts', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ text: normalized, accent, gender }),
+          body: JSON.stringify({
+            text: normalized,
+            accent,
+            gender,
+            includeBoundaries,
+          }),
         });
 
         if (!response.ok) {
           throw new Error(`TTS HTTP ${response.status}`);
         }
 
+        const voice = response.headers.get('X-TTS-Voice') || '';
+        let boundaries: SentenceBoundaryPair[] = [];
+        const rawBoundaries = response.headers.get('X-TTS-Boundaries');
+        if (rawBoundaries) {
+          try {
+            const parsed = JSON.parse(rawBoundaries);
+            if (Array.isArray(parsed)) {
+              boundaries = parsed.filter(
+                (item): item is SentenceBoundaryPair =>
+                  Array.isArray(item) &&
+                  item.length === 2 &&
+                  typeof item[0] === 'number' &&
+                  typeof item[1] === 'number'
+              );
+            }
+          } catch {
+            boundaries = [];
+          }
+        }
+
         const blob = await response.blob();
-        return URL.createObjectURL(blob);
+        return {
+          blobUrl: URL.createObjectURL(blob),
+          boundaries,
+          voice,
+        };
       } catch (err) {
         lastErr = err;
       }
     }
-    throw lastErr || new Error('TTS alınamadı');
+    throw lastErr || new Error('Ses alınamadı');
   })().catch((err) => {
-    clientAudioUrlCache.delete(cacheKey);
+    clientAudioAssetCache.delete(cacheKey);
     throw err;
   });
 
   evictOldestClientAudioIfNeeded();
-  clientAudioUrlCache.set(cacheKey, promise);
+  clientAudioAssetCache.set(cacheKey, promise);
   return promise;
 }
 
 export function prefetchSpeech(
   text?: string,
   accent?: VoiceAccent,
-  gender?: VoiceGender
+  gender?: VoiceGender,
+  includeBoundaries = false
 ): void {
   if (typeof window === 'undefined' || !text || !text.trim()) return;
   const resolvedAccent = accent || getPreferredAccent();
   const resolvedGender = gender || getPreferredGender();
-  fetchNeuralAudioBlobUrl(text, resolvedAccent, resolvedGender).catch(() => {
+  fetchNeuralAudioAsset(
+    text,
+    resolvedAccent,
+    resolvedGender,
+    includeBoundaries
+  ).catch(() => {
     // Ön yükleme hatalarını sessizce geç
   });
 }
@@ -349,66 +401,10 @@ export function stopSpeaking(): void {
   }
 }
 
-function tryOfflineBrowserVoice(
-  text: string,
-  options: SpeakOptions,
-  token: number
-): boolean {
-  if (
-    typeof window === 'undefined' ||
-    !('speechSynthesis' in window) ||
-    typeof SpeechSynthesisUtterance === 'undefined'
-  ) {
-    return false;
-  }
-
-  const voices = window.speechSynthesis.getVoices() || [];
-  const englishVoices = voices.filter((v) =>
-    v.lang.toLowerCase().startsWith('en')
-  );
-  if (englishVoices.length === 0) {
-    return false;
-  }
-
-  const gender = options.gender || getPreferredGender();
-  const keywords =
-    gender === 'female'
-      ? ['ava', 'jenny', 'sonia', 'samantha', 'zira', 'hazel', 'female']
-      : ['andrew', 'guy', 'ryan', 'david', 'mark', 'daniel', 'george', 'male'];
-  const preferred =
-    englishVoices.find((v) =>
-      keywords.some((k) => v.name.toLowerCase().includes(k))
-    ) || englishVoices[0];
-
-  const utterance = new SpeechSynthesisUtterance(text);
-  utterance.voice = preferred;
-  utterance.lang = preferred.lang;
-  utterance.rate = options.rate ?? 1.0;
-  utterance.volume = isPreferredMuted() ? 0 : getPreferredVolume();
-
-  utterance.onstart = () => {
-    if (token !== activePlaybackToken) return;
-    options.onLoading?.(false);
-    options.onStart?.();
-  };
-  utterance.onend = () => {
-    if (token !== activePlaybackToken) return;
-    options.onEnd?.();
-  };
-  utterance.onerror = () => {
-    if (token !== activePlaybackToken) return;
-    options.onLoading?.(false);
-    options.onError?.();
-  };
-
-  window.speechSynthesis.speak(utterance);
-  return true;
-}
-
 export function speakText(text: string, options: SpeakOptions = {}): void {
   const cleaned = text.replace(/\s+/g, ' ').trim();
   if (!isSpeechSynthesisSupported() || !cleaned) {
-    options.onError?.();
+    options.onError?.('Seslendirilecek metin bulunamadı.');
     return;
   }
 
@@ -416,17 +412,23 @@ export function speakText(text: string, options: SpeakOptions = {}): void {
   const currentToken = activePlaybackToken;
   const resolvedAccent = options.accent || getPreferredAccent();
   const resolvedGender = options.gender || getPreferredGender();
+  const includeBoundaries = Boolean(options.includeBoundaries);
 
   options.onLoading?.(true);
 
-  fetchNeuralAudioBlobUrl(cleaned, resolvedAccent, resolvedGender)
-    .then(async (blobUrl) => {
+  fetchNeuralAudioAsset(
+    cleaned,
+    resolvedAccent,
+    resolvedGender,
+    includeBoundaries
+  )
+    .then(async (asset) => {
       if (currentToken !== activePlaybackToken) {
         options.onLoading?.(false);
         return;
       }
 
-      const audio = new Audio(blobUrl);
+      const audio = new Audio(asset.blobUrl);
       const rate = options.rate ?? 1.0;
       audio.playbackRate = rate;
       audio.volume = getPreferredVolume();
@@ -450,7 +452,7 @@ export function speakText(text: string, options: SpeakOptions = {}): void {
       audio.ontimeupdate = () => {
         if (currentToken !== activePlaybackToken) return;
         const dur = Number.isFinite(audio.duration) ? audio.duration : 0;
-        options.onTimeUpdate?.(audio.currentTime || 0, dur);
+        options.onTimeUpdate?.(audio.currentTime || 0, dur, asset.boundaries);
       };
 
       audio.onended = () => {
@@ -463,22 +465,18 @@ export function speakText(text: string, options: SpeakOptions = {}): void {
         if (currentToken !== activePlaybackToken) return;
         activeAudio = null;
         options.onLoading?.(false);
-        options.onError?.();
+        options.onError?.('Ses dosyası oynatılamadı.');
       };
 
       await audio.play();
     })
     .catch(() => {
       if (currentToken !== activePlaybackToken) return;
-      const usedOfflineFallback = tryOfflineBrowserVoice(
-        cleaned,
-        options,
-        currentToken
+      // Tek ses garantisi: Farklı bir yerel/tarayıcı sesine düşerek sesi değiştirme!
+      options.onLoading?.(false);
+      options.onError?.(
+        'Ses sunucusuna geçici olarak ulaşılamadı. Aynı sesle devam etmek için tekrar deneyin.'
       );
-      if (!usedOfflineFallback) {
-        options.onLoading?.(false);
-        options.onError?.();
-      }
     });
 }
 
