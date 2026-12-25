@@ -184,9 +184,7 @@ export default function InteractiveReader({
   const [stepProgress, setStepProgress] = useState(0);
   const [ttsSupported, setTtsSupported] = useState(true);
   const [savedWordsSet, setSavedWordsSet] = useState<Set<string>>(new Set());
-  const [audioBarScrolledPast, setAudioBarScrolledPast] = useState(false);
 
-  const audioBarRef = useRef<HTMLDivElement | null>(null);
   const playbackIdRef = useRef(0);
   const activeQueueRef = useRef<
     Array<{ pIdx: number; sIdx: number; text: string }>
@@ -242,20 +240,6 @@ export default function InteractiveReader({
       stopSpeaking();
     };
   }, []);
-
-  // Üst ses çubuğu ekrandan çıkınca sabit mini ses barını göster (#6)
-  useEffect(() => {
-    const el = audioBarRef.current;
-    if (!el || typeof IntersectionObserver === 'undefined') return;
-    const obs = new IntersectionObserver(
-      (entries) => {
-        setAudioBarScrolledPast(!entries[0].isIntersecting);
-      },
-      { threshold: 0.05 }
-    );
-    obs.observe(el);
-    return () => obs.disconnect();
-  }, [ttsSupported]);
 
   const updateReaderPrefs = (patch: {
     fontSize?: ReaderFontSize;
@@ -769,7 +753,7 @@ export default function InteractiveReader({
 
   return (
     <div id="reading-section" className="space-y-4">
-      {/* Üst Başlık, Stüdyo Ses Çubuğu & Okuma Konfor Araçları */}
+      {/* Başlık Kartı (Sayfayla birlikte kayar) */}
       <div className="nl-card overflow-hidden">
         <div className="p-4 sm:p-6">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -822,75 +806,83 @@ export default function InteractiveReader({
             </p>
           )}
         </div>
+      </div>
 
-        {/* Stüdyo Ses Çubuğu (Derin Lacivert — Sıfır Mor Gradyan) */}
+      {/* PC & Mobil Üstte Sabit (Sticky) Ses Oynatıcı + Okuma Araç Çubuğu */}
+      <div
+        role="region"
+        aria-label="Sabit Ses ve Okuma Araç Çubuğu"
+        className="sticky top-[62px] z-30 overflow-hidden rounded-2xl border border-slate-300/80 bg-white/95 shadow-lg shadow-slate-900/10 backdrop-blur-xl dark:border-[#2B373E] dark:bg-[#141A1D]/95 dark:shadow-black/45"
+      >
+        {/* Katman 1: Stüdyo Ses Çubuğu (Haberi Dinle / Paragraf Oynatma / Hız / Ses / Sarma Çubuğu) */}
         {ttsSupported && (
-          <div
-            ref={audioBarRef}
-            className="bg-[#0F1D36] px-4 py-3 text-white sm:px-6 dark:bg-[#0B1218]"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2.5">
-              <div className="flex flex-wrap items-center gap-2">
+          <div className="bg-[#0F1D36] px-3 py-2 text-white sm:px-5 sm:py-2.5 dark:bg-[#0B1218]">
+            <div className="no-scrollbar flex flex-nowrap items-center justify-between gap-2 overflow-x-auto sm:flex-wrap">
+              <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
                 <button
                   type="button"
-                  onClick={handlePlayFullArticle}
-                  className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold shadow-sm transition-colors sm:px-4 sm:text-sm ${
-                    speakingMode.type === 'full'
+                  onClick={
+                    speakingMode.type !== 'idle'
+                      ? handleTogglePauseResume
+                      : handlePlayFullArticle
+                  }
+                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold shadow-sm transition-colors sm:px-3.5 sm:py-2 sm:text-sm ${
+                    speakingMode.type !== 'idle'
                       ? isPaused
                         ? 'bg-emerald-500 text-white hover:bg-emerald-400'
                         : 'bg-amber-400 text-slate-950 hover:bg-amber-300'
                       : 'bg-[#1A73E8] text-white hover:bg-blue-500 dark:bg-teal-500 dark:text-slate-950 dark:hover:bg-teal-400'
                   }`}
                 >
-                  {speakingMode.type === 'full' ? (
+                  {speakingMode.type !== 'idle' ? (
                     audioLoading ? (
                       <>
-                        <Loader2 className="h-4 w-4 animate-spin" />
+                        <Loader2 className="h-3.5 w-3.5 animate-spin sm:h-4 sm:w-4" />
                         <span>Hazırlanıyor...</span>
                       </>
                     ) : isPaused ? (
                       <>
-                        <Play className="h-4 w-4 fill-current" />
+                        <Play className="h-3.5 w-3.5 fill-current sm:h-4 sm:w-4" />
                         <span>Devam Et</span>
                       </>
                     ) : (
                       <>
-                        <Pause className="h-4 w-4 fill-current" />
+                        <Pause className="h-3.5 w-3.5 fill-current sm:h-4 sm:w-4" />
                         <span>Duraklat</span>
                       </>
                     )
                   ) : (
                     <>
-                      <Headphones className="h-4 w-4" />
+                      <Headphones className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
                       <span>Haberi Dinle</span>
                     </>
                   )}
                 </button>
 
-                {speakingMode.type === 'full' && (
+                {speakingMode.type !== 'idle' && (
                   <button
                     type="button"
                     onClick={handleStopAudio}
                     title="Oynatmayı Durdur"
                     aria-label="Oynatmayı Durdur"
-                    className="inline-flex items-center gap-1 rounded-xl bg-rose-600 px-3 py-2 text-xs font-bold text-white hover:bg-rose-500"
+                    className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-rose-600 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-rose-500 sm:px-3 sm:py-2"
                   >
-                    <Square className="h-3.5 w-3.5 fill-current" />
-                    <span className="hidden sm:inline">Bitir</span>
+                    <Square className="h-3 w-3 fill-current sm:h-3.5 sm:w-3.5" />
+                    <span>Durdur</span>
                   </button>
                 )}
 
                 <div
                   role="group"
                   aria-label="Okuma hızı"
-                  className="inline-flex rounded-lg bg-white/10 p-0.5 font-mono text-[11px] font-bold"
+                  className="inline-flex shrink-0 rounded-lg bg-white/10 p-0.5 font-mono text-[11px] font-bold"
                 >
                   {PLAYBACK_RATES.map((rate) => (
                     <button
                       key={rate}
                       type="button"
                       onClick={() => handleChangeSpeechRate(rate)}
-                      className={`rounded-md px-2 py-1 transition-colors ${
+                      className={`rounded-md px-1.5 py-1 transition-colors sm:px-2 ${
                         speechRate === rate
                           ? 'bg-white text-slate-900 shadow-sm'
                           : 'text-slate-300 hover:text-white'
@@ -902,11 +894,11 @@ export default function InteractiveReader({
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
                 <div
                   role="group"
                   aria-label="Spiker sesi"
-                  className="inline-flex items-center rounded-lg bg-white/10 p-0.5 text-xs font-semibold"
+                  className="inline-flex shrink-0 items-center rounded-lg bg-white/10 p-0.5 text-[11px] font-semibold sm:text-xs"
                 >
                   <button
                     type="button"
@@ -935,7 +927,7 @@ export default function InteractiveReader({
                 <div
                   role="group"
                   aria-label="İngilizce aksan"
-                  className="inline-flex items-center rounded-lg bg-white/10 p-0.5 font-mono text-xs font-bold"
+                  className="inline-flex shrink-0 items-center rounded-lg bg-white/10 p-0.5 font-mono text-[11px] font-bold sm:text-xs"
                 >
                   <button
                     type="button"
@@ -961,8 +953,8 @@ export default function InteractiveReader({
                   </button>
                 </div>
 
-                {/* Haberi Dinle Ses Açma / Kapatma Barı */}
-                <div className="inline-flex items-center gap-1.5 rounded-lg bg-white/10 px-2.5 py-1">
+                {/* Ses Açma / Kapatma & Düzey Barı */}
+                <div className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-white/10 px-2 py-1 sm:px-2.5">
                   <button
                     type="button"
                     onClick={handleToggleMute}
@@ -973,11 +965,11 @@ export default function InteractiveReader({
                     className="text-slate-200 hover:text-white"
                   >
                     {effectiveVolume === 0 ? (
-                      <VolumeX className="h-4 w-4 text-rose-400" />
+                      <VolumeX className="h-3.5 w-3.5 text-rose-400 sm:h-4 sm:w-4" />
                     ) : effectiveVolume < 0.5 ? (
-                      <Volume1 className="h-4 w-4 text-sky-300" />
+                      <Volume1 className="h-3.5 w-3.5 text-sky-300 sm:h-4 sm:w-4" />
                     ) : (
-                      <Volume2 className="h-4 w-4 text-sky-300" />
+                      <Volume2 className="h-3.5 w-3.5 text-sky-300 sm:h-4 sm:w-4" />
                     )}
                   </button>
                   <input
@@ -987,8 +979,8 @@ export default function InteractiveReader({
                     step={0.05}
                     value={effectiveVolume}
                     onChange={(e) => handleChangeVolume(Number(e.target.value))}
-                    aria-label="Haber ses seviyesi"
-                    className="h-1.5 w-16 cursor-pointer appearance-none rounded-full bg-white/25 accent-sky-400 sm:w-20"
+                    aria-label="Ses seviyesi"
+                    className="h-1.5 w-14 cursor-pointer appearance-none rounded-full bg-white/25 accent-sky-400 sm:w-20"
                   />
                   <span className="w-8 text-right font-mono text-[11px] font-bold tabular-nums text-slate-300">
                     %{volumePercent}
@@ -997,9 +989,21 @@ export default function InteractiveReader({
               </div>
             </div>
 
-            {/* İleri / Geri Sarma Çubuğu (Haberi Dinle Aktifken) */}
-            {speakingMode.type === 'full' && totalSteps > 0 && (
-              <div className="mt-3 flex items-center gap-2.5 border-t border-white/10 pt-2.5">
+            {/* Sabit İleri / Geri Sarma Çubuğu (Hem Haberi Dinle hem Paragrafı Dinle Aktifken) */}
+            {speakingMode.type !== 'idle' && totalSteps > 0 && (
+              <div className="mt-2 flex items-center gap-2 border-t border-white/10 pt-2">
+                <span className="hidden shrink-0 items-center gap-1.5 rounded-md bg-white/10 px-2 py-0.5 font-mono text-[11px] font-bold text-teal-300 sm:inline-flex">
+                  {!isPaused && !audioLoading && <SoundBars />}
+                  <span>
+                    {speakingMode.type === 'paragraph'
+                      ? `Paragraf ${speakingMode.paragraphIndex + 1} · Cümle ${speakingMode.sentenceIndex + 1}`
+                      : speakingMode.paragraphIndex === -1
+                      ? 'Başlık'
+                      : `P${speakingMode.paragraphIndex + 1} · Cümle ${speakingMode.sentenceIndex + 1}`}
+                    {isPaused ? ' (Duraklatıldı)' : ''}
+                  </span>
+                </span>
+
                 <button
                   type="button"
                   onClick={() => handleSkipSeconds(-5)}
@@ -1007,7 +1011,7 @@ export default function InteractiveReader({
                   aria-label="Geri Al"
                   className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-white/10 px-2 py-1 font-mono text-[11px] font-bold text-slate-200 hover:bg-white/20"
                 >
-                  <RotateCcw className="h-3.5 w-3.5" />
+                  <RotateCcw className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
                   <span>-5s</span>
                 </button>
 
@@ -1030,10 +1034,10 @@ export default function InteractiveReader({
                   className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-white/10 px-2 py-1 font-mono text-[11px] font-bold text-slate-200 hover:bg-white/20"
                 >
                   <span>+5s</span>
-                  <RotateCw className="h-3.5 w-3.5" />
+                  <RotateCw className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
                 </button>
 
-                <span className="shrink-0 font-mono text-[11px] font-bold tabular-nums text-slate-300">
+                <span className="shrink-0 font-mono text-[11px] font-bold tabular-nums text-teal-300">
                   {activeStepIndex + 1}/{totalSteps}
                 </span>
               </div>
@@ -1041,13 +1045,13 @@ export default function InteractiveReader({
           </div>
         )}
 
-        {/* Okuma Konfor & Görünüm Araç Çubuğu (Sepya + A-/A+ + Odak Modu) */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/80 bg-slate-50/80 px-4 py-2.5 sm:px-6 dark:border-[#2B373E] dark:bg-[#141A1D]">
-          <div className="flex flex-wrap items-center gap-1.5">
+        {/* Katman 2: Sabit Okuma Konfor & Görünüm Araç Çubuğu */}
+        <div className="no-scrollbar flex flex-nowrap items-center justify-between gap-1.5 overflow-x-auto border-t border-slate-200/80 bg-slate-50/95 px-3 py-2 sm:flex-wrap sm:px-5 sm:py-2.5 dark:border-[#2B373E] dark:bg-[#141A1D]/95">
+          <div className="flex shrink-0 items-center gap-1.5">
             <button
               type="button"
               onClick={() => setParallelMode((prev) => !prev)}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition-colors ${
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition-colors ${
                 parallelMode
                   ? 'border-[#1A73E8] bg-[#1A73E8] text-white dark:border-teal-500 dark:bg-teal-500 dark:text-slate-950'
                   : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100 dark:border-[#2B373E] dark:bg-[#181F23] dark:text-[#ECF2F5]'
@@ -1064,7 +1068,7 @@ export default function InteractiveReader({
                 setActivePhrase(null);
                 setDragSelection(null);
               }}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition-colors ${
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition-colors ${
                 phraseSelectMode
                   ? 'border-amber-500 bg-amber-500 text-slate-950'
                   : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100 dark:border-[#2B373E] dark:bg-[#181F23] dark:text-[#ECF2F5]'
@@ -1074,8 +1078,7 @@ export default function InteractiveReader({
               <span>İfade Seç</span>
             </button>
 
-            {/* A- / A+ Yazı Boyutu (#1/#6) */}
-            <div className="inline-flex items-center rounded-lg border border-slate-200 bg-white p-0.5 text-xs font-bold dark:border-[#2B373E] dark:bg-[#181F23]">
+            <div className="inline-flex shrink-0 items-center rounded-lg border border-slate-200 bg-white p-0.5 text-xs font-bold dark:border-[#2B373E] dark:bg-[#181F23]">
               <button
                 type="button"
                 disabled={fontSize === 'normal'}
@@ -1096,7 +1099,6 @@ export default function InteractiveReader({
               </button>
             </div>
 
-            {/* Sepya Gazete Kağıdı (#1) */}
             <button
               type="button"
               onClick={() =>
@@ -1104,7 +1106,7 @@ export default function InteractiveReader({
                   paperTheme: paperTheme === 'light' ? 'sepia' : 'light',
                 })
               }
-              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition-colors ${
+              className={`inline-flex shrink-0 items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition-colors ${
                 paperTheme === 'sepia'
                   ? 'border-amber-300 bg-[#FBF8F1] text-amber-900 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-200'
                   : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100 dark:border-[#2B373E] dark:bg-[#181F23] dark:text-[#ECF2F5]'
@@ -1113,12 +1115,11 @@ export default function InteractiveReader({
               <span>{paperTheme === 'sepia' ? 'Sepya Açık' : 'Sepya Kağıt'}</span>
             </button>
 
-            {/* Odak Modu (#6 — Masaüstü) */}
             <button
               type="button"
               onClick={() => updateReaderPrefs({ focusMode: !focusMode })}
               title="Yan panelleri gizle (Kısayol: F)"
-              className={`hidden items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition-colors lg:inline-flex ${
+              className={`hidden shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition-colors lg:inline-flex ${
                 focusMode
                   ? 'border-[#1A73E8] bg-[#1A73E8] text-white dark:border-teal-500 dark:bg-teal-500 dark:text-slate-950'
                   : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100 dark:border-[#2B373E] dark:bg-[#181F23] dark:text-[#ECF2F5]'
@@ -1133,12 +1134,12 @@ export default function InteractiveReader({
             </button>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex shrink-0 items-center gap-1.5">
             {!parallelMode && (
               <button
                 type="button"
                 onClick={toggleAllTranslations}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-[#2B373E] dark:bg-[#181F23] dark:text-[#ECF2F5]"
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-[#2B373E] dark:bg-[#181F23] dark:text-[#ECF2F5]"
               >
                 <Languages className="h-3.5 w-3.5 text-[#1A73E8] dark:text-teal-400" />
                 <span>
@@ -1151,7 +1152,7 @@ export default function InteractiveReader({
               <button
                 type="button"
                 onClick={() => setShowOriginal((prev) => !prev)}
-                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
                   showOriginal
                     ? 'border-[#1A73E8] bg-blue-50 text-[#1A73E8] dark:border-teal-500/40 dark:bg-teal-500/15 dark:text-teal-300'
                     : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100 dark:border-[#2B373E] dark:bg-[#181F23] dark:text-[#ECF2F5]'
@@ -1163,61 +1164,61 @@ export default function InteractiveReader({
             )}
           </div>
         </div>
-      </div>
 
-      {/* Çoklu İfade Seçim Çubuğu */}
-      {(phraseSelectMode || pendingPhrase) && !showOriginal && (
-        <div className="sticky top-[66px] z-30 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-300 bg-amber-50/95 px-4 py-3 text-xs text-amber-950 shadow-md backdrop-blur-md dark:border-amber-500/40 dark:bg-[#231F16]/95 dark:text-amber-100">
-          <div className="flex items-center gap-2">
-            <MousePointerClick className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
-            {pendingPhrase ? (
-              <span>
-                Seçilen ifade:{' '}
-                <strong className="rounded bg-white px-2 py-0.5 text-slate-900 dark:bg-[#181F23] dark:text-amber-200">
-                  &ldquo;{pendingPhrase.phrase}&rdquo;
-                </strong>
-              </span>
-            ) : (
-              <span>
-                <strong>Çoklu İfade Modu:</strong> Bir ifadenin başlangıç ve
-                bitiş kelimesine dokun (örn. <em>give</em> → <em>up</em>).
-              </span>
-            )}
-          </div>
+        {/* Çoklu İfade Seçim Çubuğu (Sabit çubuğun altında entegre) */}
+        {(phraseSelectMode || pendingPhrase) && !showOriginal && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-amber-300 bg-amber-50/95 px-4 py-2.5 text-xs text-amber-950 dark:border-amber-500/40 dark:bg-[#231F16]/95 dark:text-amber-100">
+            <div className="flex items-center gap-2">
+              <MousePointerClick className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+              {pendingPhrase ? (
+                <span>
+                  Seçilen ifade:{' '}
+                  <strong className="rounded bg-white px-2 py-0.5 text-slate-900 dark:bg-[#181F23] dark:text-amber-200">
+                    &ldquo;{pendingPhrase.phrase}&rdquo;
+                  </strong>
+                </span>
+              ) : (
+                <span>
+                  <strong>Çoklu İfade Modu:</strong> Bir ifadenin başlangıç ve
+                  bitiş kelimesine dokun (örn. <em>give</em> → <em>up</em>).
+                </span>
+              )}
+            </div>
 
-          <div className="flex items-center gap-2">
-            {pendingPhrase && (
+            <div className="flex items-center gap-2">
+              {pendingPhrase && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onSelectWord(
+                      pendingPhrase.phrase,
+                      pendingPhrase.contextSentence
+                    );
+                    setActivePhrase(null);
+                    setDragSelection(null);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#1A73E8] px-3.5 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-blue-700 dark:bg-teal-500 dark:text-slate-950"
+                >
+                  <Languages className="h-3.5 w-3.5" />
+                  <span>İfadeyi Çevir</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
-                  onSelectWord(
-                    pendingPhrase.phrase,
-                    pendingPhrase.contextSentence
-                  );
                   setActivePhrase(null);
                   setDragSelection(null);
+                  setPhraseSelectMode(false);
                 }}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#1A73E8] px-3.5 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-blue-700 dark:bg-teal-500 dark:text-slate-950"
+                aria-label="İfade seçimini kapat"
+                className="rounded-lg p-1 text-amber-700 hover:bg-amber-200/60 dark:text-amber-300"
               >
-                <Languages className="h-3.5 w-3.5" />
-                <span>İfadeyi Çevir</span>
+                <X className="h-4 w-4" />
               </button>
-            )}
-            <button
-              type="button"
-              onClick={() => {
-                setActivePhrase(null);
-                setDragSelection(null);
-                setPhraseSelectMode(false);
-              }}
-              aria-label="İfade seçimini kapat"
-              className="rounded-lg p-1 text-amber-700 hover:bg-amber-200/60 dark:text-amber-300"
-            >
-              <X className="h-4 w-4" />
-            </button>
+            </div>
           </div>
-        </div>
-      )}
+        )}
+      </div>
 
       {/* Ana 2 Sütunlu Okuma Alanı (Odak Modunda Tam Genişlik Ortalanır) */}
       <div
@@ -1660,75 +1661,6 @@ export default function InteractiveReader({
           </aside>
         )}
       </div>
-
-      {/* Seçenek 6: Okuyucuda Kaydırınca Ekranda Sabit Kalan Mini Ses Çubuğu */}
-      {speakingMode.type !== 'idle' && audioBarScrolledPast && totalSteps > 0 && (
-        <div
-          role="region"
-          aria-label="Sabit Mini Haber Oynatıcı"
-          className="fixed inset-x-3 bottom-[68px] z-40 rounded-2xl border border-slate-200 bg-white/95 p-2.5 shadow-xl backdrop-blur-xl md:bottom-5 md:left-auto md:right-6 md:w-96 dark:border-[#2B373E] dark:bg-[#181F23]/95"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex min-w-0 items-center gap-2.5">
-              <button
-                type="button"
-                onClick={handleTogglePauseResume}
-                aria-label={isPaused ? 'Devam Et' : 'Duraklat'}
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#1A73E8] text-white shadow-sm dark:bg-teal-500 dark:text-slate-950"
-              >
-                {isPaused ? (
-                  <Play className="h-3.5 w-3.5 fill-current" />
-                ) : (
-                  <Pause className="h-3.5 w-3.5 fill-current" />
-                )}
-              </button>
-              <div className="min-w-0">
-                <div className="truncate text-xs font-bold text-slate-900 dark:text-[#ECF2F5]">
-                  {speakingMode.type === 'full'
-                    ? 'Haberi Dinle'
-                    : `Paragraf ${speakingMode.paragraphIndex + 1}`}{' '}
-                  · {activeStepIndex + 1}/{totalSteps} ({speechRate}x)
-                </div>
-                <div className="mt-1 h-1 w-28 overflow-hidden rounded-full bg-slate-200 dark:bg-[#2B373E]">
-                  <div
-                    className="h-full bg-[#1A73E8] transition-all dark:bg-teal-400"
-                    style={{
-                      width: `${Math.round(
-                        ((activeStepIndex + stepProgress) / totalSteps) * 100
-                      )}%`,
-                    }}
-                  />
-                </div>
-              </div>
-            </div>
-
-            <div className="flex shrink-0 items-center gap-1">
-              <button
-                type="button"
-                onClick={() => handleSkipSeconds(-5)}
-                className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 font-mono text-[11px] font-bold text-slate-700 dark:border-[#2B373E] dark:bg-[#1F282D] dark:text-[#ECF2F5]"
-              >
-                -5s
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSkipSeconds(5)}
-                className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 font-mono text-[11px] font-bold text-slate-700 dark:border-[#2B373E] dark:bg-[#1F282D] dark:text-[#ECF2F5]"
-              >
-                +5s
-              </button>
-              <button
-                type="button"
-                onClick={handleStopAudio}
-                aria-label="Oynatmayı Durdur"
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-500/15"
-              >
-                <Square className="h-3.5 w-3.5 fill-current" />
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }
