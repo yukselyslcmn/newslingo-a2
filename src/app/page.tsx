@@ -294,8 +294,23 @@ export default function HomePage() {
     return list;
   }, [activeItems, dailyArticle, showLeadCard, selectedSource, searchQuery]);
 
-  const digestItems = feedItems.slice(0, 5);
-  const gridItems = feedItems.slice(5);
+  const { digestItems, gridItems } = useMemo(() => {
+    if (selectedSource === 'ALL' && !searchQuery.trim() && feedItems.length > 5) {
+      const withImg = feedItems.filter((item) => Boolean(item.imageUrl));
+      const withoutImg = feedItems.filter((item) => !item.imageUrl);
+      const topDigest = [...withImg.slice(0, 5)];
+      if (topDigest.length < 5) {
+        topDigest.push(...withoutImg.slice(0, 5 - topDigest.length));
+      }
+      const usedIds = new Set(topDigest.map((i) => i.id));
+      const rest = feedItems.filter((i) => !usedIds.has(i.id));
+      return { digestItems: topDigest, gridItems: rest };
+    }
+    return {
+      digestItems: feedItems.slice(0, 5),
+      gridItems: feedItems.slice(5),
+    };
+  }, [feedItems, selectedSource, searchQuery]);
 
   return (
     <div className="space-y-5">

@@ -121,6 +121,106 @@ export function formatRelativeDateTr(pubDate: string): string {
   }).format(new Date(parsed));
 }
 
+const SOURCE_BRAND_META: Record<
+  string,
+  { monogram: string; bgClass: string; accentClass: string }
+> = {
+  'BBC News': {
+    monogram: 'BBC',
+    bgClass: 'bg-[#991B1B] dark:bg-[#7F1D1D]',
+    accentClass: 'text-rose-200',
+  },
+  'The New York Times': {
+    monogram: 'NYT',
+    bgClass: 'bg-[#111827] dark:bg-[#0B1218]',
+    accentClass: 'text-slate-300',
+  },
+  CNN: {
+    monogram: 'CNN',
+    bgClass: 'bg-[#B91C1C] dark:bg-[#991B1B]',
+    accentClass: 'text-red-200',
+  },
+  Reuters: {
+    monogram: 'REUTERS',
+    bgClass: 'bg-[#C2410C] dark:bg-[#9A3412]',
+    accentClass: 'text-orange-200',
+  },
+  'Associated Press (AP)': {
+    monogram: 'AP',
+    bgClass: 'bg-[#1E293B] dark:bg-[#1E293B]',
+    accentClass: 'text-sky-200',
+  },
+  'Al Jazeera English': {
+    monogram: 'AJ',
+    bgClass: 'bg-[#A16207] dark:bg-[#854D0E]',
+    accentClass: 'text-amber-200',
+  },
+  'The Guardian': {
+    monogram: 'GUARDIAN',
+    bgClass: 'bg-[#052962] dark:bg-[#0A2540]',
+    accentClass: 'text-sky-200',
+  },
+  'NPR News': {
+    monogram: 'NPR',
+    bgClass: 'bg-[#1D4ED8] dark:bg-[#1E3A8A]',
+    accentClass: 'text-blue-200',
+  },
+  'CBS News': {
+    monogram: 'CBS',
+    bgClass: 'bg-[#0369A1] dark:bg-[#0C4A6E]',
+    accentClass: 'text-sky-200',
+  },
+  'Sky News': {
+    monogram: 'SKY',
+    bgClass: 'bg-[#0F1D36] dark:bg-[#0B1218]',
+    accentClass: 'text-red-300',
+  },
+};
+
+function SourceBrandThumbnail({
+  source,
+  categoryLabel,
+  compact = true,
+}: {
+  source: string;
+  categoryLabel: string;
+  compact?: boolean;
+}) {
+  const brand = SOURCE_BRAND_META[source] || {
+    monogram: source.slice(0, 4).toUpperCase(),
+    bgClass: 'bg-[#0F1D36] dark:bg-[#1F282D]',
+    accentClass: 'text-slate-300',
+  };
+
+  return (
+    <div
+      aria-hidden="true"
+      className={`flex h-full w-full flex-col items-center justify-center px-2 text-center text-white select-none ${brand.bgClass}`}
+    >
+      <span
+        className={`font-editorial font-bold tracking-tight text-white ${
+          brand.monogram.length > 4
+            ? compact
+              ? 'text-xs sm:text-sm'
+              : 'text-lg'
+            : compact
+            ? 'text-lg sm:text-xl'
+            : 'text-2xl'
+        }`}
+      >
+        {brand.monogram}
+      </span>
+      <span
+        className={`mt-0.5 truncate max-w-full font-mono uppercase tracking-wider ${
+          compact ? 'text-[9px]' : 'text-[10px]'
+        } ${brand.accentClass}`}
+      >
+        {categoryLabel}
+      </span>
+    </div>
+  );
+}
+
 interface NewsCardProps {
   item: RawNewsItem;
   variant?: 'card' | 'digest';
@@ -240,9 +340,9 @@ export default function NewsCard({ item, variant = 'card' }: NewsCardProps) {
           </div>
         </div>
 
-        {showImage && (
-          <div className="h-20 w-24 shrink-0 overflow-hidden rounded-xl bg-slate-100 sm:h-24 sm:w-28 dark:bg-[#1F282D]">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
+        <div className="h-20 w-24 shrink-0 overflow-hidden rounded-xl bg-slate-100 sm:h-24 sm:w-28 dark:bg-[#1F282D]">
+          {showImage ? (
+            /* eslint-disable-next-line @next/next/no-img-element */
             <img
               src={item.imageUrl}
               alt={item.title}
@@ -250,8 +350,14 @@ export default function NewsCard({ item, variant = 'card' }: NewsCardProps) {
               onError={() => setImgError(true)}
               className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
             />
-          </div>
-        )}
+          ) : (
+            <SourceBrandThumbnail
+              source={item.source}
+              categoryLabel={categoryInfo.label}
+              compact
+            />
+          )}
+        </div>
       </Link>
     );
   }
@@ -265,9 +371,13 @@ export default function NewsCard({ item, variant = 'card' }: NewsCardProps) {
         read ? 'ring-1 ring-emerald-500/30' : ''
       }`}
     >
-      {showImage && (
-        <div className="relative aspect-[16/9] w-full shrink-0 overflow-hidden bg-slate-100 dark:bg-[#1F282D]">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
+      <div
+        className={`relative w-full shrink-0 overflow-hidden bg-slate-100 dark:bg-[#1F282D] ${
+          showImage ? 'aspect-[16/9]' : 'h-24'
+        }`}
+      >
+        {showImage ? (
+          /* eslint-disable-next-line @next/next/no-img-element */
           <img
             src={item.imageUrl}
             alt={item.title}
@@ -275,8 +385,14 @@ export default function NewsCard({ item, variant = 'card' }: NewsCardProps) {
             onError={() => setImgError(true)}
             className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
           />
-        </div>
-      )}
+        ) : (
+          <SourceBrandThumbnail
+            source={item.source}
+            categoryLabel={categoryInfo.label}
+            compact={false}
+          />
+        )}
+      </div>
 
       <div className="flex flex-1 flex-col justify-between p-4">
         <div>

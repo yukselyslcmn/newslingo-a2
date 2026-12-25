@@ -573,6 +573,7 @@ type CustomFeedItem = Parser.Item & {
   mediaContent?:
     | { $?: { url?: string; width?: string } }
     | Array<{ $?: { url?: string; width?: string } }>;
+  rssImage?: string | { url?: string; _?: string };
   contentEncoded?: string;
   description?: string;
 };
@@ -587,6 +588,7 @@ const parser: Parser<Record<string, unknown>, CustomFeedItem> = new Parser({
     item: [
       ['media:thumbnail', 'mediaThumbnail'],
       ['media:content', 'mediaContent', { keepArray: true }],
+      ['image', 'rssImage'],
       ['content:encoded', 'contentEncoded'],
       ['description', 'description'],
     ],
@@ -724,6 +726,17 @@ function extractImageUrl(item: CustomFeedItem): string | undefined {
     return item.enclosure.url;
   }
 
+  // 3b. CBS News vb. doğrudan <image> etiketi
+  if (typeof item.rssImage === 'string' && /^https?:\/\//i.test(item.rssImage.trim())) {
+    return item.rssImage.trim();
+  }
+  if (item.rssImage && typeof item.rssImage === 'object') {
+    const candidate = item.rssImage.url || item.rssImage._;
+    if (typeof candidate === 'string' && /^https?:\/\//i.test(candidate.trim())) {
+      return candidate.trim();
+    }
+  }
+
   // 4. HTML içerisindeki ilk img etiketi (küçük izleme piksellerini hariç tut)
   const htmlCandidate =
     item.contentEncoded || item.content || item.description || '';
@@ -856,6 +869,98 @@ function mergeWithSourceDiversity(
   return merged;
 }
 
+const ALLOWED_OG_IMAGE_HOSTS = [
+  'aljazeera.com',
+  'cbsnews.com',
+  'npr.org',
+  'bbc.com',
+  'bbc.co.uk',
+  'theguardian.com',
+  'sky.com',
+];
+
+function isAllowedOgImageHost(rawUrl: string): boolean {
+  try {
+    const u = new URL(rawUrl);
+    if (u.protocol !== 'https:') return false;
+    const host = u.hostname.toLowerCase();
+    return ALLOWED_OG_IMAGE_HOSTS.some(
+      (allowed) => host === allowed || host.endsWith(`.${allowed}`)
+    );
+  } catch {
+    return false;
+  }
+}
+
+async function fetchOgImageFast(articleUrl: string): Promise<string | undefined> {
+  if (!isAllowedOgImageHost(articleUrl)) return undefined;
+  try {
+    const res = await fetch(articleUrl, {
+      redirect: 'follow',
+      headers: {
+        'User-Agent': 'NewsLingoBot/2.0 (+https://newslingo.app)',
+        Accept: 'text/html',
+      },
+      signal: AbortSignal.timeout(2200),
+    });
+    if (!res.ok || !res.body) return undefined;
+
+    // Yalnızca ilk ~36 KB (head meta etiketleri) okunur
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder('utf-8', { fatal: false });
+    let html = '';
+    let bytes = 0;
+    try {
+      while (bytes < 36_000) {
+        const { done, value } = await reader.read();
+        if (done || !value) break;
+        bytes += value.byteLength;
+        html += decoder.decode(value, { stream: true });
+        if (html.includes('</head>')) break;
+      }
+      await reader.cancel().catch(() => {});
+    } finally {
+      reader.releaseLock();
+    }
+
+    const m =
+      html.match(
+        /<meta[^>]+(?:property|name)=["'](?:og:image|twitter:image)["'][^>]+content=["']([^"']+)["']/i
+      ) ||
+      html.match(
+        /<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["'](?:og:image|twitter:image)["']/i
+      );
+
+    if (m?.[1]) {
+      const resolved = new URL(m[1].replace(/&amp;/g, '&'), articleUrl).toString();
+      if (/^https?:\/\//i.test(resolved) && !/logo|default|placeholder/i.test(resolved)) {
+        return resolved;
+      }
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
+
+async function enrichDirectFeedImages(items: RawNewsItem[]): Promise<void> {
+  const candidates = items
+    .filter((item) => !item.imageUrl && isAllowedOgImageHost(item.link))
+    .slice(0, 8);
+
+  if (candidates.length === 0) return;
+
+  await Promise.allSettled(
+    candidates.map(async (item) => {
+      const ogImg = await fetchOgImageFast(item.link);
+      if (ogImg) {
+        item.imageUrl = ogImg;
+        rememberItemById(item);
+      }
+    })
+  );
+}
+
 async function fetchCategoryFromUpstream(
   safeCategory: RssCategory
 ): Promise<RawNewsItem[]> {
@@ -946,6 +1051,7 @@ async function fetchCategoryFromUpstream(
       const merged = mergeWithSourceDiversity(fulfilledBuckets, 40);
 
       if (merged.length > 0) {
+        await enrichDirectFeedImages(merged);
         categoryCache.set(safeCategory, {
           items: merged,
           timestamp: Date.now(),
