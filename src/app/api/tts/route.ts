@@ -39,10 +39,11 @@ function setInCache(key: string, value: CachedAudio): void {
 function sanitizeForSsml(raw: string): string {
   return raw
     .replace(/[\u0000-\u001F\u007F]/g, ' ')
-    .replace(/\s+/g, ' ')
+    .replace(/[‘’`´]/g, "'")
+    .replace(/[“”"]/g, ' ')
     .replace(/&/g, ' and ')
     .replace(/[<>]/g, ' ')
-    .replace(/["`]/g, '')
+    .replace(/\s+/g, ' ')
     .trim();
 }
 
@@ -74,29 +75,29 @@ function wrapPcm16AsWav(
   return Buffer.concat([header, pcmData]);
 }
 
-function resolveEdgeVoices(accent: VoiceAccent, gender: VoiceGender): string[] {
-  if (gender === 'female') {
-    return accent === 'uk'
-      ? ['en-GB-SoniaNeural', 'en-GB-LibbyNeural', 'en-US-AvaNeural']
-      : ['en-US-AvaNeural', 'en-US-JennyNeural', 'en-GB-SoniaNeural'];
-  }
-  return accent === 'uk'
-    ? ['en-GB-RyanNeural', 'en-GB-ThomasNeural', 'en-US-AndrewNeural']
-    : ['en-US-AndrewNeural', 'en-US-GuyNeural', 'en-GB-RyanNeural'];
-}
-
-async function synthesizeWithEdgeNeural(
-  text: string,
+function resolveCanonicalEdgeVoice(
   accent: VoiceAccent,
   gender: VoiceGender
-): Promise<CachedAudio> {
-  const voices = resolveEdgeVoices(accent, gender);
-  const safeText = sanitizeForSsml(text);
-  let lastError: unknown;
+): string {
+  if (gender === 'female') {
+    return accent === 'uk' ? 'en-GB-SoniaNeural' : 'en-US-AvaNeural';
+  }
+  return accent === 'uk' ? 'en-GB-RyanNeural' : 'en-US-AndrewNeural';
+}
 
-  for (const voice of voices) {
-    const tts = new MsEdgeTTS();
-    try {
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function synthesizeEdgeOnce(
+  voice: string,
+  safeText: string
+): Promise<Buffer> {
+  const tts = new MsEdgeTTS();
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+
+  try {
+    const run = (async () => {
       await tts.setMetadata(
         voice,
         OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3
@@ -106,23 +107,55 @@ async function synthesizeWithEdgeNeural(
       for await (const chunk of audioStream) {
         chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
       }
-      tts.close();
+      return Buffer.concat(chunks);
+    })();
 
-      const buffer = Buffer.concat(chunks);
-      if (buffer.length > 100) {
-        return {
-          buffer,
-          contentType: 'audio/mpeg',
-          voiceLabel: voice,
-        };
-      }
+    const timeout = new Promise<never>((_, reject) => {
+      timeoutId = setTimeout(() => {
+        reject(new Error('Edge Neural TTS zaman aşımı'));
+      }, 7500);
+    });
+
+    const buffer = await Promise.race([run, timeout]);
+    if (buffer.length <= 100) {
+      throw new Error('Edge Neural TTS boş ses döndürdü.');
+    }
+    return buffer;
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
+    try {
+      tts.close();
+    } catch {
+      // sessizce geç
+    }
+  }
+}
+
+async function synthesizeWithEdgeNeural(
+  text: string,
+  accent: VoiceAccent,
+  gender: VoiceGender
+): Promise<CachedAudio> {
+  // Her (aksan, cinsiyet) için TEK sabit ses kullanılır; geçici WebSocket kopmalarında
+  // başka bir spikere atlamak yerine AYNI sesle yeniden denenir.
+  const voice = resolveCanonicalEdgeVoice(accent, gender);
+  const safeText = sanitizeForSsml(text);
+  const retryDelays = [0, 220, 550];
+  let lastError: unknown;
+
+  for (let attempt = 0; attempt < retryDelays.length; attempt += 1) {
+    if (retryDelays[attempt] > 0) {
+      await sleep(retryDelays[attempt]);
+    }
+    try {
+      const buffer = await synthesizeEdgeOnce(voice, safeText);
+      return {
+        buffer,
+        contentType: 'audio/mpeg',
+        voiceLabel: voice,
+      };
     } catch (err) {
       lastError = err;
-      try {
-        tts.close();
-      } catch {
-        // sessizce geç
-      }
     }
   }
 
@@ -223,7 +256,7 @@ async function generateEnglishAudio(
   gender: VoiceGender
 ): Promise<CachedAudio> {
   const normalized = text.replace(/\s+/g, ' ').trim();
-  const cacheKey = `${gender}:${accent}:${normalized}`;
+  const cacheKey = `v2:${gender}:${accent}:${normalized}`;
   const cached = getFromCache(cacheKey);
   if (cached) return cached;
 

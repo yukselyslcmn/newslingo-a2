@@ -161,25 +161,36 @@ async function fetchNeuralAudioBlobUrl(
   gender: VoiceGender
 ): Promise<string> {
   const normalized = text.replace(/\s+/g, ' ').trim();
-  const cacheKey = `${gender}:${accent}:${normalized}`;
+  const cacheKey = `v2:${gender}:${accent}:${normalized}`;
   const existing = clientAudioUrlCache.get(cacheKey);
   if (existing) {
     return existing;
   }
 
   const promise = (async () => {
-    const response = await fetch('/api/tts', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text: normalized, accent, gender }),
-    });
+    let lastErr: unknown;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      if (attempt > 0) {
+        await new Promise((r) => setTimeout(r, 250));
+      }
+      try {
+        const response = await fetch('/api/tts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: normalized, accent, gender }),
+        });
 
-    if (!response.ok) {
-      throw new Error(`TTS HTTP ${response.status}`);
+        if (!response.ok) {
+          throw new Error(`TTS HTTP ${response.status}`);
+        }
+
+        const blob = await response.blob();
+        return URL.createObjectURL(blob);
+      } catch (err) {
+        lastErr = err;
+      }
     }
-
-    const blob = await response.blob();
-    return URL.createObjectURL(blob);
+    throw lastErr || new Error('TTS alınamadı');
   })().catch((err) => {
     clientAudioUrlCache.delete(cacheKey);
     throw err;

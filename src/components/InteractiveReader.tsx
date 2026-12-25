@@ -406,14 +406,6 @@ export default function InteractiveReader({
       if (queue.length === 0) return;
       const safeStart = Math.min(Math.max(0, startAtStep), queue.length - 1);
 
-      if (queue[safeStart + 1]?.text) {
-        prefetchSpeech(
-          queue[safeStart + 1].text,
-          accentRef.current,
-          genderRef.current
-        );
-      }
-
       const playAt = (step: number) => {
         if (playbackIdRef.current !== sessionId) return;
         if (step >= queue.length) {
@@ -430,9 +422,6 @@ export default function InteractiveReader({
 
         const current = queue[step];
         const next = queue[step + 1];
-        if (next?.text) {
-          prefetchSpeech(next.text, accentRef.current, genderRef.current);
-        }
 
         activeStepRef.current = step;
         setActiveStepIndex(step);
@@ -450,6 +439,12 @@ export default function InteractiveReader({
           onLoading: (isLoading) => {
             if (playbackIdRef.current === sessionId) {
               setAudioLoading(isLoading);
+            }
+          },
+          onStart: () => {
+            // Sonraki cümleyi ilk cümle başladıktan sonra ön-yükle (eşzamanlı soğuk soket çakışmasını önler)
+            if (playbackIdRef.current === sessionId && next?.text) {
+              prefetchSpeech(next.text, accentRef.current, genderRef.current);
             }
           },
           onTimeUpdate: (curr, dur) => {
